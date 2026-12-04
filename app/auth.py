@@ -8,6 +8,8 @@ import secrets
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import create_engine, select
 
 from app.database import get_database_url
@@ -18,6 +20,7 @@ SESSION_TTL_ENV = "MDA_SESSION_TTL_SECONDS"
 DEFAULT_SESSION_TTL_SECONDS = 3600
 _password_hasher = PasswordHasher()
 _dummy_password_hash = _password_hasher.hash(secrets.token_urlsafe(32))
+_bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class InvalidCredentials(Exception):
@@ -28,6 +31,66 @@ class InvalidCredentials(Exception):
 class LoginSession:
     access_token: str
     expires_in: int
+
+
+@dataclass(frozen=True)
+class AuthenticatedIdentity:
+    id: int
+    role: str
+    client_id: int | None
+
+
+def get_authenticated_identity(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> AuthenticatedIdentity:
+    """Resolve a current Bearer token to its persisted identity."""
+    if (
+        credentials is None
+        or credentials.scheme.lower() != "bearer"
+        or not credentials.credentials.strip()
+    ):
+        raise _authentication_required()
+
+    token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
+    engine = create_engine(get_database_url())
+    try:
+        with engine.connect() as connection:
+            identity = connection.execute(
+                select(Identity.id, Identity.role, Identity.client_id)
+                .join(Session, Session.identity_id == Identity.id)
+                .where(
+                    Session.token_hash == token_hash,
+                    Session.expires_at > datetime.now(UTC),
+                )
+            ).mappings().one_or_none()
+    finally:
+        engine.dispose()
+
+    if identity is None:
+        raise _authentication_required()
+
+    return AuthenticatedIdentity(
+        id=identity["id"],
+        role=identity["role"],
+        client_id=identity["client_id"],
+    )
+
+
+def require_ticket_access(
+    identity: AuthenticatedIdentity = Depends(get_authenticated_identity),
+) -> AuthenticatedIdentity:
+    """Allow only client and support identities to reach ticket operations."""
+    if identity.role not in {"client", "support"}:
+        raise HTTPException(status_code=403, detail={"code": "forbidden"})
+    return identity
+
+
+def _authentication_required() -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail={"code": "authentication_required"},
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 def authenticate_and_create_session(username: str, password: str) -> LoginSession:

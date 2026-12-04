@@ -1,4 +1,6 @@
 import os
+from datetime import UTC, datetime, timedelta
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -9,10 +11,25 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 
 from app.main import app
-from app.models import Identity, Session
+from app.models import Category, Identity, Session, Ticket
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+TICKET_RESPONSE_FIELDS = {
+    "id",
+    "client_id",
+    "category",
+    "priority",
+    "description",
+    "created_at",
+    "status",
+    "assignee_id",
+    "level",
+    "items",
+    "page",
+    "page_size",
+    "total",
+}
 SYNTHETIC_PASSWORDS = {
     "MDA_SEED_PASSWORD_CLIENT_10001": "synthetic-client-10001-password",
     "MDA_SEED_PASSWORD_CLIENT_10002": "synthetic-client-10002-password",
@@ -161,6 +178,224 @@ def test_login_validation_does_not_echo_submitted_values() -> None:
     assert response.status_code == 422
     assert "password" in response.text
     assert submitted_username not in response.text, "Validation echoed submitted input"
+
+
+@pytest.fixture
+def ticket_access_context(
+    auth_context: tuple[TestClient, Engine],
+) -> tuple[TestClient, Engine, int, str, str]:
+    client, engine = auth_context
+    description_marker = "SYNTHETIC_T05_PRIVATE_TICKET_MARKER"
+    with engine.begin() as connection:
+        category_id = connection.scalar(
+            select(Category.id).order_by(Category.id).limit(1)
+        )
+        category_name = connection.scalar(
+            select(Category.name).where(Category.id == category_id)
+        )
+        ticket_id = connection.execute(
+            Ticket.__table__
+            .insert()
+            .values(
+                client_id=10001,
+                category_id=category_id,
+                priority="Media",
+                description=description_marker,
+            )
+            .returning(Ticket.id)
+        ).scalar_one()
+        operations_identity_id = connection.scalar(
+            select(Identity.id).where(Identity.username == "operaciones-demo")
+        )
+        connection.execute(
+            Session.__table__.insert().values(
+                identity_id=operations_identity_id,
+                token_hash=hashlib.sha256(b"synthetic-expired-token").hexdigest(),
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            )
+        )
+    return client, engine, ticket_id, category_name, description_marker
+
+
+@pytest.mark.parametrize(
+    ("method", "route"),
+    [
+        pytest.param("POST", "create", id="create"),
+        pytest.param("GET", "detail", id="detail"),
+        pytest.param("GET", "list", id="list"),
+    ],
+)
+@pytest.mark.parametrize(
+    "authorization",
+    [
+        pytest.param(None, id="absent"),
+        pytest.param("malformed-token", id="malformed"),
+        pytest.param("Bearer unknown-synthetic-token", id="unknown"),
+        pytest.param("Bearer synthetic-expired-token", id="expired"),
+    ],
+)
+def test_r3_ticket_routes_require_valid_authentication(
+    ticket_access_context: tuple[TestClient, Engine, int, str, str],
+    method: str,
+    route: str,
+    authorization: str | None,
+) -> None:
+    client, engine, ticket_id, category_name, description_marker = ticket_access_context
+    path = {
+        "create": "/tickets",
+        "detail": f"/tickets/{ticket_id}",
+        "list": "/tickets",
+    }[route]
+    headers = {"Authorization": authorization} if authorization else {}
+    ticket_count_before = _ticket_count(engine)
+    body = {
+        "client_id": 10001,
+        "category": category_name,
+        "priority": "Media",
+        "description": "SYNTHETIC_T05_UNAUTHENTICATED_CREATE",
+    }
+
+    response = client.request(
+        method,
+        path,
+        headers=headers,
+        json=body if method == "POST" else None,
+    )
+
+    assert response.status_code == 401
+    _assert_no_ticket_data(response, ticket_id, description_marker)
+    assert _ticket_count(engine) == ticket_count_before
+
+
+@pytest.mark.parametrize(
+    ("method", "route"),
+    [
+        pytest.param("POST", "create", id="create"),
+        pytest.param("GET", "detail", id="detail"),
+        pytest.param("GET", "list", id="list"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("username", "password_environment_key"),
+    [
+        pytest.param(
+            "cliente-10001",
+            "MDA_SEED_PASSWORD_CLIENT_10001",
+            id="client",
+        ),
+        pytest.param(
+            "soporte-demo",
+            "MDA_SEED_PASSWORD_SUPPORT",
+            id="support",
+        ),
+    ],
+)
+def test_r3_valid_client_and_support_pass_ticket_authorization(
+    ticket_access_context: tuple[TestClient, Engine, int, str, str],
+    method: str,
+    route: str,
+    username: str,
+    password_environment_key: str,
+) -> None:
+    client, engine, ticket_id, category_name, description_marker = ticket_access_context
+    login_response = client.post(
+        "/auth/login",
+        json={
+            "username": username,
+            "password": SYNTHETIC_PASSWORDS[password_environment_key],
+        },
+    )
+    assert login_response.status_code == 200
+    headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
+    path = {
+        "create": "/tickets",
+        "detail": f"/tickets/{ticket_id}",
+        "list": "/tickets",
+    }[route]
+    ticket_count_before = _ticket_count(engine)
+    body = {
+        "client_id": 10001,
+        "category": category_name,
+        "priority": "Media",
+        "description": "SYNTHETIC_T05_AUTHORIZED_CREATE",
+    }
+
+    response = client.request(
+        method,
+        path,
+        headers=headers,
+        json=body if method == "POST" else None,
+    )
+
+    assert response.status_code == 501
+    _assert_no_ticket_data(response, ticket_id, description_marker)
+    assert _ticket_count(engine) == ticket_count_before
+
+
+@pytest.mark.parametrize(
+    ("method", "route"),
+    [
+        pytest.param("POST", "create", id="create"),
+        pytest.param("GET", "detail", id="detail"),
+        pytest.param("GET", "list", id="list"),
+    ],
+)
+def test_r4_operations_role_is_denied_ticket_routes(
+    ticket_access_context: tuple[TestClient, Engine, int, str, str],
+    method: str,
+    route: str,
+) -> None:
+    client, engine, ticket_id, category_name, description_marker = ticket_access_context
+    login_response = client.post(
+        "/auth/login",
+        json={
+            "username": "operaciones-demo",
+            "password": SYNTHETIC_PASSWORDS["MDA_SEED_PASSWORD_OPERATIONS"],
+        },
+    )
+    assert login_response.status_code == 200
+    headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
+    path = {
+        "create": "/tickets",
+        "detail": f"/tickets/{ticket_id}",
+        "list": "/tickets",
+    }[route]
+    ticket_count_before = _ticket_count(engine)
+    body = {
+        "client_id": 10001,
+        "category": category_name,
+        "priority": "Media",
+        "description": "SYNTHETIC_T05_OPERATIONS_CREATE",
+    }
+
+    response = client.request(
+        method,
+        path,
+        headers=headers,
+        json=body if method == "POST" else None,
+    )
+
+    assert response.status_code == 403
+    _assert_no_ticket_data(response, ticket_id, description_marker)
+    assert _ticket_count(engine) == ticket_count_before
+
+
+def _assert_no_ticket_data(response, ticket_id: int, description_marker: str) -> None:
+    def contains_ticket_data(value) -> bool:
+        if isinstance(value, dict):
+            return bool(TICKET_RESPONSE_FIELDS.intersection(value)) or any(
+                contains_ticket_data(item) for item in value.values()
+            )
+        if isinstance(value, list):
+            return any(contains_ticket_data(item) for item in value)
+        return value == ticket_id or value == description_marker
+
+    assert not contains_ticket_data(response.json())
+
+
+def _ticket_count(engine: Engine) -> int:
+    with engine.connect() as connection:
+        return connection.scalar(select(func.count()).select_from(Ticket))
 
 
 def _run_seed(environment: dict[str, str]) -> None:

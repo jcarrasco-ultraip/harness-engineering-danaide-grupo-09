@@ -1,14 +1,20 @@
 """Minimal FastAPI application and database readiness check for MDA-1."""
 
 import os
+from typing import NoReturn
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.auth import InvalidCredentials, authenticate_and_create_session
+from app.auth import (
+    AuthenticatedIdentity,
+    InvalidCredentials,
+    authenticate_and_create_session,
+    require_ticket_access,
+)
 
 app = FastAPI(title="Mesa de Ayuda")
 
@@ -46,6 +52,35 @@ def login(request: LoginRequest) -> dict[str, str | int]:
         "token_type": "Bearer",
         "expires_in": session.expires_in,
     }
+
+
+@app.post("/tickets")
+def create_ticket(
+    _identity: AuthenticatedIdentity = Depends(require_ticket_access),
+) -> None:
+    _ticket_operation_not_implemented()
+
+
+@app.get("/tickets/{ticket_id}")
+def get_ticket(
+    ticket_id: str,
+    _identity: AuthenticatedIdentity = Depends(require_ticket_access),
+) -> None:
+    _ticket_operation_not_implemented()
+
+
+@app.get("/tickets")
+def list_tickets(
+    _identity: AuthenticatedIdentity = Depends(require_ticket_access),
+) -> None:
+    _ticket_operation_not_implemented()
+
+
+def _ticket_operation_not_implemented() -> NoReturn:
+    raise HTTPException(
+        status_code=501,
+        detail={"code": "ticket_operation_not_implemented"},
+    )
 
 
 @app.get("/health/live")
