@@ -1,0 +1,11 @@
+---
+description: Comandos de terminal en Windows
+alwaysApply: true
+---
+En Windows, ejecutar PowerShell 7 mediante `pwsh`, no depender de Windows PowerShell 5.1. Para
+comandos compuestos, llamar explícitamente `pwsh -NoProfile -Command '<comando>'`. No usar `&&`
+en el shell externo: Cursor puede ejecutarlo en PowerShell 5.1. Preferir un comando simple por
+llamada; evitar redirecciones y variables de PowerShell en comandos anidados que otro shell pueda
+expandir antes de tiempo. Si `pwsh` no está disponible,
+no frenar: avisarlo una vez y seguir con comandos simples, de a uno, sin `&&` ni `||`. En Linux o
+macOS, usar el shell nativo del entorno.
