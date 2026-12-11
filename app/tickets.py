@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
-from sqlalchemy import Select, case, create_engine, select
+from sqlalchemy import Select, case, create_engine, func, select
 from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError
 
@@ -546,9 +546,14 @@ def list_tickets(
     _require_client_filter_access(identity, client_id)
 
     statement = _scope_ticket_query(_TICKET_WITH_CATEGORY, identity)
-    engine = create_engine(get_database_url(), hide_parameters=True)
+    engine = create_engine(
+        get_database_url(),
+        hide_parameters=True,
+        isolation_level="REPEATABLE READ",
+        execution_options={"postgresql_readonly": True},
+    )
     try:
-        with engine.connect() as connection:
+        with engine.begin() as connection:
             client_error = None
             if identity.role == "support" and client_id is not None:
                 client_error = _list_client_reference_error(connection, client_id)
@@ -569,10 +574,19 @@ def list_tickets(
             if errors:
                 raise RequestValidationError(errors)
             assert statement is not None and pagination is not None
-            items = [
-                TicketResponse.from_row(row, category=row.category)
-                for row in connection.execute(statement)
-            ]
+            total = connection.execute(
+                select(func.count()).select_from(statement.order_by(None).subquery())
+            ).scalar_one()
+            offset = (pagination.page - 1) * pagination.page_size
+            items = []
+            # Out-of-range pages also include offsets larger than PostgreSQL bigint.
+            if offset < total:
+                items = [
+                    TicketResponse.from_row(row, category=row.category)
+                    for row in connection.execute(
+                        statement.limit(pagination.page_size).offset(offset)
+                    )
+                ]
     finally:
         engine.dispose()
 
@@ -580,7 +594,7 @@ def list_tickets(
         items=items,
         page=pagination.page,
         page_size=pagination.page_size,
-        total=len(items),
+        total=total,
     )
 
 
