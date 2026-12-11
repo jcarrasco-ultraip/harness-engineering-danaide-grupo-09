@@ -1,0 +1,81 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: mesa_ayuda
+      POSTGRES_USER: mesa_ayuda
+      POSTGRES_PASSWORD: mesa_ayuda_local
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mesa_ayuda -d mesa_ayuda"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+
+  migrate:
+    build:
+      context: .
+      target: runtime
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql://mesa_ayuda:mesa_ayuda_local@db:5432/mesa_ayuda
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: postgresql://mesa_ayuda:mesa_ayuda_local@db:5432/mesa_ayuda
+      MDA_SESSION_TTL_SECONDS: ${MDA_SESSION_TTL_SECONDS:-3600}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  db_test:
+    image: postgres:17-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_DB: mesa_ayuda_test
+      POSTGRES_USER: mesa_ayuda
+      POSTGRES_PASSWORD: mesa_ayuda_test_local
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mesa_ayuda -d mesa_ayuda_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+
+  test:
+    build:
+      context: .
+      target: test
+    profiles: ["test"]
+    environment:
+      DATABASE_URL: postgresql://mesa_ayuda:mesa_ayuda_test_local@db_test:5432/mesa_ayuda_test
+    depends_on:
+      db_test:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
