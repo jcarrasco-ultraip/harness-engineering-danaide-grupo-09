@@ -63,7 +63,7 @@ def running_api(*, captured_logs: list[str] | None = None) -> Iterator[httpx2.Cl
                 captured_logs.append(logs.read())
 
 
-def test_ticket_survives_api_restart(
+def test_r16_ticket_survives_api_restart(
     seeded_auth_engine: Engine, valid_ticket_payload: dict[str, int | str]
 ) -> None:
     with running_api() as client:
