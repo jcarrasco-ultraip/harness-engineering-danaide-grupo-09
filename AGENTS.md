@@ -50,7 +50,7 @@ La API queda en `http://localhost:8000`. Para cargar los datos sintéticos, segu
 1. Tomá la primera fase pendiente del backlog. Creá una rama `MDA-n-<tema>` desde el `main` del fork y acordá el spec antes de implementar.
 2. Hacé un commit por tarea con el formato `MDA-n Tnn: <descripción del cambio>`.
 3. Nombrá las pruebas de aceptación `test_r<n>_<comportamiento>`. Escribí el test, verificá el fallo esperado, implementá y volvé a correr el test y la regresión afectada.
-4. Abrí el PR contra `main` del fork (`origin`), con enlace al spec y evidencia de validación. El merge requiere CI verde y revisión de otro integrante.
+4. Consultá las dependencias en `tasks.md` para elegir la base de la rama de tarea. Enlazá el spec y adjuntá la evidencia en el PR. Seguí la [forma de trabajo](constitution.md#forma-de-trabajo) para el destino, la revisión y el orden de integración.
 
 ## Qué no se toca
 
