@@ -129,24 +129,56 @@ Cuando se habilitan logs SQL de INFO, los parámetros de las consultas de la
 API permanecen ocultos. Los registros DEBUG del motor SQL se descartan para
 evitar que incluyan filas con hashes de credenciales o descripciones.
 
-Para construir la imagen de pruebas y ejecutar la suite contra una base
-PostgreSQL aislada:
+## Verificación de MDA-1
+
+Los PR con destino a `MDA-1-tickets` o `main` del fork ejecutan el check
+**Gates de MDA-1**. La comprobación local requiere Python 3 y Docker Compose.
+Ejecutá el siguiente bloque desde la raíz del repo.
 
 ```sh
-docker compose --project-name mesa-ayuda-test --profile test down
-docker compose --project-name mesa-ayuda-test --profile test build test
-docker compose --project-name mesa-ayuda-test --profile test run --rm test
-docker compose --project-name mesa-ayuda-test --profile test down
+(
+  set -e
+  export COMPOSE_PROJECT_NAME=mesa-ayuda-test
+  python3 scripts/check_mda1_traceability.py
+  docker compose --profile test down
+  trap '
+    result=$?
+    docker compose --profile test down || {
+      cleanup_result=$?
+      [ "$result" -ne 0 ] || result=$cleanup_result
+    }
+    exit "$result"
+  ' EXIT
+  docker compose --profile test config --quiet
+  docker compose --profile test run --build --rm test
+)
 ```
 
-El proyecto `mesa-ayuda-test` usa una base temporal propia. Los comandos `down`
-de este bloque detienen los servicios de ese proyecto.
+El proyecto `mesa-ayuda-test` usa una base temporal propia. El primer `down`
+descarta la base temporal de una ejecución previa. El bloque retira los
+servicios al terminar y conserva el código de salida de un paso que falló.
+Para correr en paralelo, cambiá `COMPOSE_PROJECT_NAME` dentro del bloque.
 
-La suite verifica la persistencia tras un reinicio real de la API. Ejecuta dos
-procesos Uvicorn consecutivos dentro del contenedor de pruebas, sobre la misma
-base PostgreSQL. Para ejecutar solo esta verificación, reemplazá el paso `run`
-del bloque anterior por este comando.
+La suite ejecuta las pruebas unitarias, HTTP y de PostgreSQL. Aplica las
+migraciones Alembic sobre una base vacía, verifica que dos ejecuciones de
+`python -m app.seed` conserven las filas precargadas y prueba la persistencia de
+un ticket y de su sesión Bearer con dos procesos Uvicorn consecutivos sobre la
+misma base. Para ejecutar solo la prueba de reinicio, reemplazá el paso `run`
+del bloque anterior por el siguiente comando.
 
 ```sh
-docker compose --project-name mesa-ayuda-test --profile test run --rm test pytest -q tests/test_ticket_restart.py
+docker compose --profile test run --build --rm test pytest -q tests/test_ticket_restart.py
 ```
+
+La suite verifica OpenAPI para creación, detalle y listado, incluidos los
+esquemas de autenticación, los errores, los filtros y la paginación. Con la
+API de desarrollo en ejecución, el contrato se puede consultar en
+`http://localhost:8000/docs` y `http://localhost:8000/openapi.json`.
+
+Para revisar el PR, contrastá la [matriz R1–R31](specs/001-tickets/tasks.md#cobertura-de-aceptación)
+con las pruebas y los criterios del [spec](specs/001-tickets/spec.md). El
+comando de trazabilidad comprueba los identificadores declarados en el spec y
+sus referencias en los nombres de pruebas. Revisá también el contrato OpenAPI,
+la evidencia roja y verde y las pruebas de confidencialidad en errores y logs.
+El PR de fase a `main` requiere la revisión de otro integrante y CI aprobada.
+El merge habilita el cierre de MDA-1 en el backlog.
