@@ -138,7 +138,9 @@ def test_ticket_detail_documents_the_shared_ticket_and_error_contract() -> None:
     paths = app.openapi()["paths"]
     detail = paths["/tickets/{id}"]["get"]
     responses = detail["responses"]
-    assert set(responses) == {"200", "401", "403", "404", "422"}
+    assert set(responses) == {"200", "401", "403", "404", "422", "500"}
+    unexpected = responses["500"]["content"]["application/json"]["schema"]
+    assert unexpected["properties"]["detail"]["properties"]["code"]["const"] == "internal_error"
     assert responses["200"]["content"] == paths["/tickets"]["post"]["responses"]["201"]["content"]
 
     (parameter,) = detail["parameters"]

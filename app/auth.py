@@ -45,7 +45,7 @@ def authenticate_and_create_session(
     username: str, password: str, *, expires_in: int
 ) -> LoginSession:
     """Authenticate a seeded identity and persist a hashed opaque token."""
-    engine = create_engine(get_database_url())
+    engine = create_engine(get_database_url(), hide_parameters=True)
     try:
         with engine.connect() as connection:
             identity = connection.execute(
@@ -109,15 +109,15 @@ def session_ttl_seconds() -> int:
     )
     try:
         expires_in = int(configured_ttl)
-    except ValueError as error:
-        raise RuntimeError(f"{SESSION_TTL_ENV} must be a positive integer") from error
+    except ValueError:
+        raise RuntimeError(f"{SESSION_TTL_ENV} must be a positive integer") from None
 
     if expires_in <= 0:
         raise RuntimeError(f"{SESSION_TTL_ENV} must be a positive integer")
 
     try:
         datetime.now(UTC) + timedelta(seconds=expires_in)
-    except OverflowError as error:
-        raise RuntimeError(f"{SESSION_TTL_ENV} exceeds the supported expiration range") from error
+    except OverflowError:
+        raise RuntimeError(f"{SESSION_TTL_ENV} exceeds the supported expiration range") from None
 
     return expires_in

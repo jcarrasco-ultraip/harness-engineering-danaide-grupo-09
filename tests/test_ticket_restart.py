@@ -14,7 +14,7 @@ from sqlalchemy.engine import Engine
 
 
 @contextmanager
-def running_api() -> Iterator[httpx2.Client]:
+def running_api(*, captured_logs: list[str] | None = None) -> Iterator[httpx2.Client]:
     with TemporaryFile(mode="w+t") as logs:
         # Keep the ephemeral listener reserved until Uvicorn inherits it.
         with socket.socket() as listener:
@@ -58,6 +58,9 @@ def running_api() -> Iterator[httpx2.Client]:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+            if captured_logs is not None:
+                logs.seek(0)
+                captured_logs.append(logs.read())
 
 
 def test_ticket_survives_api_restart(

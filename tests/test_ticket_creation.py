@@ -628,7 +628,9 @@ def test_ticket_creation_documents_write_failure() -> None:
 
     assert "501" not in responses
     schema = responses["500"]["content"]["application/json"]["schema"]
-    assert schema["properties"]["detail"]["properties"]["code"]["const"] == "ticket_creation_failed"
+    assert set(schema["properties"]["detail"]["properties"]["code"]["enum"]) == {
+        "ticket_creation_failed", "internal_error",
+    }
 
 
 def test_r9_ticket_creation_documents_catalogs() -> None:

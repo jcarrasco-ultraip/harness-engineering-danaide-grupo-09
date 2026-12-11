@@ -113,6 +113,22 @@ La API queda disponible en `http://localhost:8000`. `/health/live` verifica que
 la aplicación responde y `/health/ready` verifica también la conexión a
 PostgreSQL.
 
+Los errores inesperados de solicitudes devuelven HTTP 500 con
+`{"detail":{"code":"internal_error"}}`, sin detalles de la excepción. Los
+fallos de transacción al crear un ticket conservan el código
+`ticket_creation_failed`. OpenAPI documenta ambos casos.
+
+Los accesos se registran con método, ruta de plantilla y estado, por ejemplo
+`HTTP GET /tickets/{id} 200`. Se reemplaza el access log predeterminado de
+Uvicorn para omitir los valores de ruta, la query, las cabeceras y los cuerpos.
+Las rutas no reconocidas y los métodos no reconocidos usan marcadores fijos
+en el registro. Los errores inesperados se registran con un mensaje fijo, sin
+incorporar el detalle de la excepción ni sus valores.
+
+Cuando se habilitan logs SQL de INFO, los parámetros de las consultas de la
+API permanecen ocultos. Los registros DEBUG del motor SQL se descartan para
+evitar que incluyan filas con hashes de credenciales o descripciones.
+
 Para construir la imagen de pruebas y ejecutar la suite contra una base
 PostgreSQL aislada:
 

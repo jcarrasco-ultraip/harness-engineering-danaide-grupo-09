@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from app.auth import AuthenticatedIdentity, find_active_session_identity
 from app.catalogs import CATEGORY_NAMES, TICKET_PRIORITIES
 from app.database import get_database_url
+from app.http import INTERNAL_ERROR_CODE, coded_error_content as _coded_error_content
 from app.models import Category, Client, Ticket
 
 
@@ -39,24 +40,6 @@ _DATE_FILTER_FORMAT = (
     "A time zone is required (Z or a numeric UTC offset)."
 )
 _SERVER_TICKET_FIELDS = {"id", "created_at", "status", "assignee_id", "level"}
-
-
-def _coded_error_content(code: str) -> dict[str, object]:
-    return {
-        "application/json": {
-            "schema": {
-                "type": "object",
-                "required": ["detail"],
-                "properties": {
-                    "detail": {
-                        "type": "object",
-                        "required": ["code"],
-                        "properties": {"code": {"type": "string", "const": code}},
-                    },
-                },
-            },
-        },
-    }
 
 
 router = APIRouter(
@@ -279,8 +262,8 @@ def _validate_ticket_references(
     responses={
         422: {"model": TicketCreationValidationError, "description": "Invalid ticket body."},
         500: {
-            "description": "The ticket creation transaction failed.",
-            "content": _coded_error_content(_TICKET_CREATION_FAILED),
+            "description": "The creation transaction failed or an unexpected request failure occurred.",
+            "content": _coded_error_content(_TICKET_CREATION_FAILED, INTERNAL_ERROR_CODE),
         },
     },
     openapi_extra={

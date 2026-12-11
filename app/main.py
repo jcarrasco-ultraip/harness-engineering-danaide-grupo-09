@@ -12,15 +12,18 @@ from sqlalchemy.exc import ArgumentError
 
 from app.auth import InvalidCredentials, authenticate_and_create_session, session_ttl_seconds
 from app.database import get_database_url
+from app.http import ConfidentialityMiddleware, INTERNAL_ERROR_RESPONSE, configure_http_logging
 from app.tickets import router as tickets_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, int]]:
+    configure_http_logging()
     yield {"session_ttl_seconds": session_ttl_seconds()}
 
 
-app = FastAPI(title="Mesa de Ayuda", lifespan=lifespan)
+app = FastAPI(title="Mesa de Ayuda", lifespan=lifespan, responses={500: INTERNAL_ERROR_RESPONSE})
+app.add_middleware(ConfidentialityMiddleware)
 app.include_router(tickets_router)
 
 
