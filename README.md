@@ -55,3 +55,130 @@ los cambios.
 - `specs/NNN-<tema>/spec.md`: el spec de cada fase, antes de escribir código.
 
 Todos los datos del proyecto son sintéticos: no uses datos reales de personas ni de sistemas.
+
+## Desarrollo local
+
+El entorno local requiere Docker con Docker Compose. Los valores de usuario y
+contraseña del Compose son datos sintéticos de desarrollo; no los uses fuera de
+este entorno.
+
+```sh
+docker compose up --build
+```
+
+Si ya levantaste el entorno con `--project-name mesa-ayuda-dev`, seguí usando
+ese parámetro en los comandos de desarrollo para acceder a su volumen existente.
+
+El arranque espera a PostgreSQL, aplica las migraciones pendientes y luego inicia
+la API. Para aplicar las migraciones manualmente:
+
+```sh
+docker compose run --rm migrate
+```
+
+La carga de datos sintéticos es explícita y no se ejecuta automáticamente. Definí
+en el entorno local valores sintéticos para `MDA_SEED_PASSWORD_CLIENT_10001`,
+`MDA_SEED_PASSWORD_CLIENT_10002`, `MDA_SEED_PASSWORD_SUPPORT` y
+`MDA_SEED_PASSWORD_OPERATIONS`, y pasalos al servicio al ejecutar:
+
+```sh
+docker compose run --rm \
+  -e MDA_SEED_PASSWORD_CLIENT_10001 \
+  -e MDA_SEED_PASSWORD_CLIENT_10002 \
+  -e MDA_SEED_PASSWORD_SUPPORT \
+  -e MDA_SEED_PASSWORD_OPERATIONS \
+  api python -m app.seed
+```
+
+El comando crea los clientes, identidades y categorías sintéticos; almacena las
+contraseñas con Argon2id. No guardes los valores de las variables en el repositorio.
+
+`POST /auth/login` recibe `username` y `password`. Si las credenciales son
+válidas, devuelve `access_token`, `token_type: "Bearer"` y `expires_in` en
+segundos. La duración predeterminada es 3600 segundos y se puede configurar con
+`MDA_SESSION_TTL_SECONDS`. La API valida al arrancar que el valor sea un entero
+positivo en segundos y que permita calcular una fecha de vencimiento. Las
+credenciales inválidas responden con HTTP 401 y el mismo error genérico para un
+username inexistente o un password incorrecto.
+
+`GET /tickets/{id}` requiere `Authorization: Bearer <access_token>`. Devuelve
+HTTP 200 con los mismos campos que `POST /tickets`. Cada cliente puede consultar
+sus tickets y soporte puede consultar los de cualquier cliente. Un ticket ajeno
+para el cliente y un ticket inexistente devuelven el mismo cuerpo HTTP 404,
+`{"detail":{"code":"ticket_not_found"}}`. Con una sesión autorizada, un `id`
+que no sea un entero decimal positivo entre 1 y 9223372036854775807 devuelve
+HTTP 422 e identifica el parámetro de ruta `id`.
+
+La API queda disponible en `http://localhost:8000`. `/health/live` verifica que
+la aplicación responde y `/health/ready` verifica también la conexión a
+PostgreSQL.
+
+Los errores inesperados de solicitudes devuelven HTTP 500 con
+`{"detail":{"code":"internal_error"}}`, sin detalles de la excepción. Los
+fallos de transacción al crear un ticket conservan el código
+`ticket_creation_failed`. OpenAPI documenta ambos casos.
+
+Los accesos se registran con método, ruta de plantilla y estado, por ejemplo
+`HTTP GET /tickets/{id} 200`. Se reemplaza el access log predeterminado de
+Uvicorn para omitir los valores de ruta, la query, las cabeceras y los cuerpos.
+Las rutas no reconocidas y los métodos no reconocidos usan marcadores fijos
+en el registro. Los errores inesperados se registran con un mensaje fijo, sin
+incorporar el detalle de la excepción ni sus valores.
+
+Cuando se habilitan logs SQL de INFO, los parámetros de las consultas de la
+API permanecen ocultos. Los registros DEBUG del motor SQL se descartan para
+evitar que incluyan filas con hashes de credenciales o descripciones.
+
+## Verificación de MDA-1
+
+Los PR con destino a `MDA-1-tickets` o `main` del fork ejecutan el check
+**Gates de MDA-1**. La comprobación local requiere Python 3 y Docker Compose.
+Ejecutá el siguiente bloque desde la raíz del repo.
+
+```sh
+(
+  set -e
+  export COMPOSE_PROJECT_NAME=mesa-ayuda-test
+  python3 scripts/check_mda1_traceability.py
+  docker compose --profile test down
+  trap '
+    result=$?
+    docker compose --profile test down || {
+      cleanup_result=$?
+      [ "$result" -ne 0 ] || result=$cleanup_result
+    }
+    exit "$result"
+  ' EXIT
+  docker compose --profile test config --quiet
+  docker compose --profile test run --build --rm test
+)
+```
+
+El proyecto `mesa-ayuda-test` usa una base temporal propia. El primer `down`
+descarta la base temporal de una ejecución previa. El bloque retira los
+servicios al terminar y conserva el código de salida de un paso que falló.
+Para correr en paralelo, cambiá `COMPOSE_PROJECT_NAME` dentro del bloque.
+
+La suite ejecuta las pruebas unitarias, HTTP y de PostgreSQL. Aplica las
+migraciones Alembic sobre una base vacía, verifica que dos ejecuciones de
+`python -m app.seed` conserven las filas precargadas y prueba la persistencia de
+un ticket y de su sesión Bearer con dos procesos Uvicorn consecutivos sobre la
+misma base. Para ejecutar solo la prueba de reinicio, reemplazá el paso `run`
+del bloque anterior por el siguiente comando.
+
+```sh
+docker compose --profile test run --build --rm test pytest -q tests/test_ticket_restart.py
+```
+
+La suite verifica OpenAPI para creación, detalle y listado, incluidos los
+esquemas de autenticación, los errores, los filtros y la paginación. Con la
+API de desarrollo en ejecución, el contrato se puede consultar en
+`http://localhost:8000/docs` y `http://localhost:8000/openapi.json`.
+
+Para revisar el PR, contrastá la [matriz R1–R31](specs/001-tickets/tasks.md#cobertura-de-aceptación)
+con las pruebas y los criterios del [spec](specs/001-tickets/spec.md). El
+comando de trazabilidad comprueba los identificadores declarados en el spec y
+sus referencias en los nombres de pruebas. Revisá también el contrato OpenAPI,
+la evidencia roja y verde y las pruebas de confidencialidad en errores y logs.
+El PR de fase a `main` requiere la revisión de otro integrante y CI aprobada.
+El merge habilita el cierre de MDA-1 en el backlog.
