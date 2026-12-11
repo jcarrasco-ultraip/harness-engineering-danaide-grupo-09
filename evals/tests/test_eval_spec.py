@@ -1,0 +1,73 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import eval_spec  # noqa: E402
+
+BUENO = """# MDA-9 — Ejemplo
+
+## Criterios
+
+- **R1.** When se crea un ticket, the system shall guardarlo.
+- **R2.** Si falta la descripción, entonces el sistema deberá rechazar la creación.
+
+## Fuera de alcance
+
+- Cerrar tickets.
+
+## Preguntas abiertas
+
+Ninguna.
+"""
+
+
+def resultado(texto, cid):
+    return {c: (ok, d) for c, ok, d in eval_spec.evaluar(texto)[1]}[cid]
+
+
+def test_spec_bueno_suma_cien():
+    puntaje, _ = eval_spec.evaluar(BUENO)
+    assert puntaje == 100
+
+
+def test_ids_repetidos_y_salteados():
+    texto = BUENO + "\n- **R2.** El sistema debe algo más.\n- **R5.** El sistema debe otra cosa.\n"
+    ok, detalle = resultado(texto, "ids")
+    assert not ok and "repetidos R2" in detalle and "faltan R3, R4" in detalle
+
+
+def test_criterio_sin_forma_ears():
+    texto = BUENO.replace("When se crea un ticket, the system shall guardarlo.", "Crear tickets.")
+    ok, detalle = resultado(texto, "ears")
+    assert not ok and "R1" in detalle
+
+
+def test_demasiados_criterios():
+    extra = "".join(f"- **R{n}.** El sistema debe hacer {n}.\n" for n in range(3, 15))
+    texto = BUENO.replace("\n## Fuera de alcance", extra + "\n## Fuera de alcance")
+    ok, detalle = resultado(texto, "tamano")
+    assert not ok and "14 criterios" in detalle
+
+
+def test_secciones_faltantes():
+    texto = BUENO.split("## Fuera de alcance")[0]
+    assert not resultado(texto, "fuera")[0]
+    assert not resultado(texto, "preguntas")[0]
+
+
+def test_stack_y_codigos_de_estado():
+    texto = BUENO.replace("guardarlo.", "guardarlo en PostgreSQL y devolver `201`.")
+    ok, detalle = resultado(texto, "stack")
+    assert not ok and "PostgreSQL" in detalle and "códigos de estado" in detalle
+
+
+def test_numero_suelto_no_es_codigo_de_estado():
+    texto = BUENO.replace("guardarlo.", "aceptar un tamaño de página entre 1 y 100.")
+    assert resultado(texto, "stack")[0]
+
+
+def test_main_sale_con_uno_debajo_del_umbral(tmp_path, capsys):
+    spec = tmp_path / "spec.md"
+    spec.write_text("# Sin nada\n", encoding="utf-8")
+    assert eval_spec.main([str(spec)]) == 1
+    assert "0/100" in capsys.readouterr().out
