@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "command": "python .cursor/hooks/spec_primero.py",
+        "matcher": "Write",
+        "timeout": 10
+      }
+    ]
+  }
+}

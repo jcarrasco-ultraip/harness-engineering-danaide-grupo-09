@@ -73,11 +73,16 @@ su administración queda fuera de esa fase.
 3. Resolver las preguntas funcionales y escribir `specs/NNN-<tema>/spec.md` antes
    de implementar. El spec enlazará la historia e incluirá contexto, historias,
    criterios EARS con identificadores, fuera de alcance y preguntas abiertas.
-4. Trabajar en una rama por fase, con la clave `MDA-n` en su nombre.
-5. Abrir el PR contra `main` del fork del grupo, con el alcance implementado y la
-   evidencia de validación. Otro integrante deberá revisarlo.
-6. Mergear con CI aprobada y revisión del equipo. El merge cierra la fase; solo
-   entonces se marca su casilla en el backlog.
+4. Mantener una rama de integración por fase, con la clave `MDA-n` en su nombre,
+   y un único PR de fase hacia `main` del fork del grupo.
+5. Abrir una rama y un PR por tarea. Según sus dependencias, la rama parte de la
+   rama de fase o de otra tarea. El PR apunta a la rama de fase e indica las
+   dependencias de la tarea. Las tareas se integran en el orden de sus
+   dependencias.
+6. Cada PR incluye el alcance y la evidencia de validación. Para mergear un PR
+   de tarea o de fase se requiere CI aprobada y revisión de otro integrante.
+   El merge del PR de fase cierra la fase. Solo entonces se marca su casilla
+   en el backlog.
 
 Las dudas de fases futuras se resolverán al preparar sus specs, sin ampliar por
 anticipado el alcance de la fase actual.

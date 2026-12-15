@@ -27,3 +27,18 @@ jobs:
       - name: Retirar los servicios de prueba
         if: always()
         run: docker compose --profile test down
+
+  harness:
+    name: Tests del harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Preparar pytest
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harness-tests"
+          "$RUNNER_TEMP/harness-tests/bin/python" -m pip install pytest==9.2.0
+      - name: Verificar el cierre de fases
+        run: '"$RUNNER_TEMP/harness-tests/bin/python" -m pytest -q .cursor/skills/cerrar-fase/tests'
