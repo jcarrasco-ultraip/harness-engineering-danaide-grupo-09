@@ -47,8 +47,8 @@ Si `upstream` ya existe, el `remote add` da un error que no hace daño.
 Después:
 
 1. Habilitar las Actions en la pestaña **Actions** del fork (GitHub las deja apagadas en los forks).
-2. Completar `COMANDO_TESTS` en `.github/workflows/gates.yml` si el grupo tiene tests y preparar
-   sus dependencias en CI. Vacío significa que se omiten: un check verde no acredita que corrieron.
+2. Verificar que el control `Gates de MDA-1` ejecute la suite completa de la API con
+   Docker Compose y PostgreSQL de prueba.
 3. Sumar `.env` al `.gitignore` del grupo.
 4. Abrir el PR de `gates` al `main` del fork y leer qué da rojo. Un rojo es un hallazgo.
 
