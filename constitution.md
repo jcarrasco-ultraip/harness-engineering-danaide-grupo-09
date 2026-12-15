@@ -39,6 +39,9 @@ de implementación.
 - El entorno y los datos iniciales deberán permitir reproducir la ejecución y las
   pruebas con Docker Compose.
 - La CI deberá aprobar las comprobaciones y pruebas de la fase antes del merge.
+- Las migraciones de base de datos integradas en `main` son inmutables. No deben
+  modificarse, eliminarse ni renombrarse. Cualquier cambio posterior en el esquema
+  debe incorporarse mediante una nueva migración.
 
 ## Seguridad y datos
 
