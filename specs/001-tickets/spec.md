@@ -35,7 +35,7 @@ atención y los SLA se incorporarán en fases posteriores.
 - Los filtros combinados se aplican conjuntamente. El orden se resuelve antes de
   paginar y siempre se desempata por identificador ascendente.
 - Las páginas comienzan en 1; el tamaño predeterminado es 20 y el máximo es 100.
-- En el cuerpo JSON de creación, `client_id` es un entero positivo;
+- En la solicitud de creación, `client_id` es un entero positivo;
   `category`, `priority` y `description` son cadenas. Los cuatro campos tienen
   tipos estrictos: no admiten `null` ni conversiones automáticas de tipos.
 - El listado admite únicamente estos parámetros de consulta: `client_id`,
@@ -97,7 +97,7 @@ Todas las historias siguientes desarrollan MDA-1:
 
 - **R31.** SI una identidad autorizada envía al crear un ticket `null` o un tipo
   incorrecto en cualquiera de los cuatro campos, o un `client_id` que no sea un
-  entero positivo, ENTONCES el sistema DEBERÁ rechazar la creación con HTTP 422,
+  entero positivo, ENTONCES el sistema DEBERÁ rechazar la creación,
   indicar los campos inválidos y no registrar el ticket, sin convertir tipos
   automáticamente. Las cadenas numéricas, los decimales y los booleanos no son
   identificadores de cliente válidos; los números, booleanos, objetos y listas
@@ -144,12 +144,12 @@ Todas las historias siguientes desarrollan MDA-1:
 
 - **R29.** SI un agente de soporte autenticado filtra el listado por un
   identificador de cliente inexistente, ENTONCES el sistema DEBERÁ rechazar la
-  solicitud con HTTP 422, indicar `client_id` como parámetro inválido y no devolver
-  datos de tickets.
+  solicitud, indicar `client_id` como parámetro inválido y no devolver datos de
+  tickets.
 - **R30.** SI una identidad autorizada envía en el listado un parámetro de
   consulta no admitido o repite uno de los parámetros, incluso con valores
-  iguales, ENTONCES el sistema DEBERÁ rechazar la solicitud con HTTP 422, indicar
-  los parámetros inválidos y no devolver datos de tickets.
+  iguales, ENTONCES el sistema DEBERÁ rechazar la solicitud, indicar los parámetros
+  inválidos y no devolver datos de tickets.
 
 ### Paginación
 
