@@ -11,11 +11,12 @@ Lo que ejercita criterio no viene hecho: el hook propio del grupo y el checklist
 | Hook `comandos` | `.cursor/hooks/comandos.py` | Terminal: nunca push a main, forzado, `--no-verify`, `rm -rf`, `curl \| sh` ni `.env`; con OK, cualquier push |
 | Hook `contexto` | `.cursor/hooks/contexto.py` | Intenta bloquear lecturas sensibles que pasan por el evento de Grok Build |
 | Hook `spec_primero` | `.cursor/hooks/spec_primero.py` | El de la clase 3, sin cambios |
+| Hook propio `migraciones_inmutables` | `.cursor/hooks/migraciones_inmutables.py` | Bloquea escrituras y eliminaciones de migraciones presentes en `origin/main`; [alcance y pruebas](hook-migraciones-inmutables.md) |
 | Ignore de Grok Build | `.cursorignore` | Excluye archivos según patrones configurados |
 | GitLab | `docs/gitlab-ci.md` | Los mismos gates en `.gitlab-ci.yml` y dónde corre cada uno en Gitflow |
 | Checklist | `docs/checklist-harness-seguro.md` | La plantilla del TFI, vacía |
 
-`.cursor/hooks.json` trae los tres hooks. La copia del kit reemplaza las rutas coincidentes: revisen
+`.cursor/hooks.json` incluye los tres hooks del kit y el hook propio de migraciones. La copia del kit reemplaza las rutas coincidentes: revisen
 el diff completo y recombinen los archivos y hooks propios, verificando que existan sus scripts.
 Los hooks nuevos van con `failClosed: true`: si el script se rompe, Grok Build frena la acción.
 `spec_primero` sigue fallando abierto: es un freno de equipo, no un control de seguridad. Los hooks

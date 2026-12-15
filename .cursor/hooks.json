@@ -6,6 +6,12 @@
         "command": "python .cursor/hooks/spec_primero.py",
         "matcher": "Write",
         "timeout": 10
+      },
+      {
+        "command": "python .cursor/hooks/migraciones_inmutables.py",
+        "matcher": "^(Write|Delete)$",
+        "timeout": 10,
+        "failClosed": true
       }
     ],
     "beforeShellExecution": [
