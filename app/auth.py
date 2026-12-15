@@ -8,8 +8,6 @@ import secrets
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import create_engine, select
 
 from app.database import get_database_url
@@ -20,7 +18,6 @@ SESSION_TTL_ENV = "MDA_SESSION_TTL_SECONDS"
 DEFAULT_SESSION_TTL_SECONDS = 3600
 _password_hasher = PasswordHasher()
 _dummy_password_hash = _password_hasher.hash(secrets.token_urlsafe(32))
-_bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class InvalidCredentials(Exception):
@@ -35,68 +32,20 @@ class LoginSession:
 
 @dataclass(frozen=True)
 class AuthenticatedIdentity:
-    id: int
+    identity_id: int
     role: str
     client_id: int | None
 
 
-def get_authenticated_identity(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
-) -> AuthenticatedIdentity:
-    """Resolve a current Bearer token to its persisted identity."""
-    if (
-        credentials is None
-        or credentials.scheme.lower() != "bearer"
-        or not credentials.credentials.strip()
-    ):
-        raise _authentication_required()
-
-    token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
-    engine = create_engine(get_database_url())
-    try:
-        with engine.connect() as connection:
-            identity = connection.execute(
-                select(Identity.id, Identity.role, Identity.client_id)
-                .join(Session, Session.identity_id == Identity.id)
-                .where(
-                    Session.token_hash == token_hash,
-                    Session.expires_at > datetime.now(UTC),
-                )
-            ).mappings().one_or_none()
-    finally:
-        engine.dispose()
-
-    if identity is None:
-        raise _authentication_required()
-
-    return AuthenticatedIdentity(
-        id=identity["id"],
-        role=identity["role"],
-        client_id=identity["client_id"],
-    )
+def _hash_session_token(access_token: str) -> str:
+    return hashlib.sha256(access_token.encode("utf-8")).hexdigest()
 
 
-def require_ticket_access(
-    identity: AuthenticatedIdentity = Depends(get_authenticated_identity),
-) -> AuthenticatedIdentity:
-    """Allow only client and support identities to reach ticket operations."""
-    if identity.role not in {"client", "support"}:
-        raise HTTPException(status_code=403, detail={"code": "forbidden"})
-    return identity
-
-
-def _authentication_required() -> HTTPException:
-    return HTTPException(
-        status_code=401,
-        detail={"code": "authentication_required"},
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-
-
-def authenticate_and_create_session(username: str, password: str) -> LoginSession:
+def authenticate_and_create_session(
+    username: str, password: str, *, expires_in: int
+) -> LoginSession:
     """Authenticate a seeded identity and persist a hashed opaque token."""
-    expires_in = _session_ttl_seconds()
-    engine = create_engine(get_database_url())
+    engine = create_engine(get_database_url(), hide_parameters=True)
     try:
         with engine.connect() as connection:
             identity = connection.execute(
@@ -117,13 +66,12 @@ def authenticate_and_create_session(username: str, password: str) -> LoginSessio
             raise InvalidCredentials
 
         access_token = secrets.token_urlsafe(32)
-        token_hash = hashlib.sha256(access_token.encode("utf-8")).hexdigest()
         expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
         with engine.begin() as connection:
             connection.execute(
                 Session.__table__.insert().values(
                     identity_id=identity["id"],
-                    token_hash=token_hash,
+                    token_hash=_hash_session_token(access_token),
                     expires_at=expires_at,
                 )
             )
@@ -133,16 +81,43 @@ def authenticate_and_create_session(username: str, password: str) -> LoginSessio
         engine.dispose()
 
 
-def _session_ttl_seconds() -> int:
+def find_active_session_identity(access_token: str) -> AuthenticatedIdentity | None:
+    """Resolve identity from an unexpired session without modifying it."""
+    engine = create_engine(get_database_url(), hide_parameters=True)
+    try:
+        with engine.connect() as connection:
+            identity = connection.execute(
+                select(Identity.id, Identity.role, Identity.client_id, Session.expires_at)
+                .join(Session, Session.identity_id == Identity.id)
+                .where(Session.token_hash == _hash_session_token(access_token))
+            ).one_or_none()
+    finally:
+        engine.dispose()
+
+    if identity is None or identity.expires_at <= datetime.now(UTC):
+        return None
+    return AuthenticatedIdentity(
+        identity_id=identity.id, role=identity.role, client_id=identity.client_id
+    )
+
+
+def session_ttl_seconds() -> int:
+    """Read and validate the session lifetime before serving requests."""
     configured_ttl = os.environ.get(
         SESSION_TTL_ENV,
         str(DEFAULT_SESSION_TTL_SECONDS),
     )
     try:
         expires_in = int(configured_ttl)
-    except ValueError as error:
-        raise RuntimeError(f"{SESSION_TTL_ENV} must be a positive integer") from error
+    except ValueError:
+        raise RuntimeError(f"{SESSION_TTL_ENV} must be a positive integer") from None
 
     if expires_in <= 0:
         raise RuntimeError(f"{SESSION_TTL_ENV} must be a positive integer")
+
+    try:
+        datetime.now(UTC) + timedelta(seconds=expires_in)
+    except OverflowError:
+        raise RuntimeError(f"{SESSION_TTL_ENV} exceeds the supported expiration range") from None
+
     return expires_in

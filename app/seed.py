@@ -6,19 +6,15 @@ import os
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from sqlalchemy import Engine, create_engine, select, update
+from sqlalchemy import Engine, create_engine, func, select, update
 
+from app.catalogs import CATEGORY_NAMES
 from app.database import get_database_url
 from app.models import Category, Client, Identity
 
 
 CLIENT_IDS = (10001, 10002)
-CATEGORY_NAMES = (
-    "Accesos",
-    "Conectividad",
-    "Aplicaciones",
-    "Equipamiento",
-)
+SEED_LOCK_ID = 0x4D444153454544  # MDASEED
 
 
 @dataclass(frozen=True)
@@ -69,7 +65,9 @@ def seed_initial_data(engine: Engine, passwords: Mapping[str, str]) -> None:
     category_table = Category.__table__
     identity_table = Identity.__table__
 
-    with engine.begin() as connection:
+    # Read the previous seed's committed rows after acquiring the transaction lock.
+    with engine.execution_options(isolation_level="READ COMMITTED").begin() as connection:
+        connection.execute(select(func.pg_advisory_xact_lock(SEED_LOCK_ID)))
         existing_client_ids = set(connection.scalars(select(client_table.c.id)))
         for client_id in CLIENT_IDS:
             if client_id not in existing_client_ids:

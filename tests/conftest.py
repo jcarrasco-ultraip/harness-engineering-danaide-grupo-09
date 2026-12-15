@@ -1,49 +1,94 @@
 from collections.abc import Iterator
+import os
+from pathlib import Path
+import subprocess
+import sys
 from uuid import uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from auth_helpers import SYNTHETIC_PASSWORDS
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import Engine, URL
 from sqlalchemy.pool import NullPool
 
 from app.database import get_database_url
+from app.main import app
 
 
 @pytest.fixture(scope="session")
 def migrated_engine() -> Iterator[Engine]:
-    engine = create_engine(get_database_url())
-    existing_tables = inspect(engine).get_table_names(schema="public")
-    assert not existing_tables, (
-        "The PostgreSQL test database must be empty before the migration test; "
-        "run `docker compose --profile test down` and retry."
-    )
+    database_url = get_database_url()
+    _require_test_database(database_url.database)
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            connected_database = connection.exec_driver_sql("SELECT current_database()").scalar_one()
+            _require_test_database(connected_database)
+            existing_tables = inspect(connection).get_table_names(schema="public")
+        assert not existing_tables, (
+            "The PostgreSQL test database must be empty before the migration test; "
+            "run `docker compose --project-name mesa-ayuda-test --profile test down` and retry."
+        )
 
-    command.upgrade(Config("alembic.ini"), "head")
-    yield engine
-    engine.dispose()
+        command.upgrade(Config("alembic.ini"), "head")
+        yield engine
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture
-def isolated_engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
+def isolated_engine(migrated_engine: Engine) -> Iterator[Engine]:
     """Give each persistence test an empty database and remove its rows afterward."""
-    database_name = get_database_url().database
-    _require_test_database(database_name)
-
-    engine: Engine = request.getfixturevalue("migrated_engine")
-    _clear_test_data(engine)
+    _clear_test_data(migrated_engine)
     try:
-        yield engine
+        yield migrated_engine
     finally:
-        _clear_test_data(engine)
+        _clear_test_data(migrated_engine)
+
+
+@pytest.fixture
+def seeded_auth_engine(isolated_engine: Engine) -> Engine:
+    result = subprocess.run(
+        [sys.executable, "-m", "app.seed"],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, **SYNTHETIC_PASSWORDS},
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, (
+        f"Seed command exited {result.returncode}.\n"
+        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    )
+    return isolated_engine
+
+
+@pytest.fixture
+def auth_context(
+    seeded_auth_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[TestClient, Engine]]:
+    monkeypatch.delenv("MDA_SESSION_TTL_SECONDS", raising=False)
+    with TestClient(app) as client:
+        yield client, seeded_auth_engine
+
+
+@pytest.fixture
+def valid_ticket_payload() -> dict[str, int | str]:
+    return {
+        "client_id": 10001,
+        "category": "Accesos",
+        "priority": "Alta",
+        "description": "synthetic-request-description",
+    }
 
 
 def _require_test_database(database_name: str | None) -> None:
     if not database_name or not database_name.endswith("_test"):
-        raise RuntimeError(
-            "isolated_engine may only clean a database whose name ends in '_test'"
-        )
+        raise RuntimeError("Tests require a database whose name ends in '_test'")
 
 
 def _clear_test_data(engine: Engine) -> None:

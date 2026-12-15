@@ -1,7 +1,6 @@
 """Require a support level for support identities."""
 
 from alembic import op
-import sqlalchemy as sa
 
 
 revision = "0002_require_support_level"
@@ -27,24 +26,31 @@ _NEW_ROLE_ASSOCIATION = (
 
 
 def upgrade() -> None:
-    connection = op.get_bind()
-    invalid_ids = connection.execute(
-        sa.text(
-            "SELECT id FROM identities "
-            "WHERE role = 'support' AND support_level IS NULL ORDER BY id"
-        )
-    ).scalars().all()
-    if invalid_ids:
-        ids = ", ".join(str(identity_id) for identity_id in invalid_ids)
-        raise RuntimeError(
-            "Cannot require support_level: support identities have NULL values "
-            f"(ids: {ids}). Assign valid support levels before upgrading."
-        )
-
     op.drop_constraint(
         "ck_identities_role_association",
         "identities",
         type_="check",
+    )
+    op.execute(
+        """
+        DO $support_level_check$
+        DECLARE
+            invalid_ids text;
+        BEGIN
+            SELECT string_agg(CAST(id AS text), ', ' ORDER BY id)
+            INTO invalid_ids
+            FROM identities
+            WHERE role = 'support' AND support_level IS NULL;
+
+            IF invalid_ids IS NOT NULL THEN
+                RAISE EXCEPTION USING
+                    ERRCODE = '23514',
+                    MESSAGE = 'Cannot require support_level: support identities have NULL values '
+                        || '(ids: ' || invalid_ids || '). Assign valid support levels before upgrading.';
+            END IF;
+        END;
+        $support_level_check$
+        """
     )
     op.create_check_constraint(
         "ck_identities_role_association",

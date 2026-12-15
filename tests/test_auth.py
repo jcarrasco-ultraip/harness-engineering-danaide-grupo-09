@@ -1,51 +1,46 @@
-import os
 from datetime import UTC, datetime, timedelta
-import hashlib
-from pathlib import Path
-import subprocess
-import sys
+from unittest.mock import Mock
 
 import pytest
+from auth_helpers import SYNTHETIC_PASSWORDS, login_as, ticket_rows
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import Select, event, func, select
 from sqlalchemy.engine import Engine
 
+from app import auth
+from app.auth import AuthenticatedIdentity, find_active_session_identity
 from app.main import app
 from app.models import Category, Identity, Session, Ticket
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-TICKET_RESPONSE_FIELDS = {
-    "id",
-    "client_id",
-    "category",
-    "priority",
-    "description",
-    "created_at",
-    "status",
-    "assignee_id",
-    "level",
-    "items",
-    "page",
-    "page_size",
-    "total",
-}
-SYNTHETIC_PASSWORDS = {
-    "MDA_SEED_PASSWORD_CLIENT_10001": "synthetic-client-10001-password",
-    "MDA_SEED_PASSWORD_CLIENT_10002": "synthetic-client-10002-password",
-    "MDA_SEED_PASSWORD_SUPPORT": "synthetic-support-password",
-    "MDA_SEED_PASSWORD_OPERATIONS": "synthetic-operations-password",
-}
+TICKET_ROUTES = (
+    pytest.param("POST", "/tickets", id="create"),
+    pytest.param("GET", "/tickets", id="list"),
+    pytest.param("GET", "/tickets/{id}", id="detail"),
+)
 
 
 @pytest.fixture
-def auth_context(isolated_engine: Engine):
-    seed_environment = os.environ.copy()
-    seed_environment.update(SYNTHETIC_PASSWORDS)
-    _run_seed(seed_environment)
-
-    with TestClient(app) as client:
-        yield client, isolated_engine
+def ticket_auth_context(
+    auth_context: tuple[TestClient, Engine],
+) -> tuple[TestClient, Engine, int]:
+    client, engine = auth_context
+    with engine.begin() as connection:
+        category_id = connection.execute(
+            select(Category.id).where(Category.name == "Accesos")
+        ).scalar_one()
+        ticket_id = connection.execute(
+            Ticket.__table__
+            .insert()
+            .values(
+                client_id=10001,
+                category_id=category_id,
+                priority="Alta",
+                description="synthetic-existing-ticket",
+            )
+            .returning(Ticket.id)
+        ).scalar_one()
+    return client, engine, ticket_id
 
 
 def test_r1_login_authenticates_seeded_roles_and_binds_client(
@@ -180,234 +175,198 @@ def test_login_validation_does_not_echo_submitted_values() -> None:
     assert submitted_username not in response.text, "Validation echoed submitted input"
 
 
-@pytest.fixture
-def ticket_access_context(
-    auth_context: tuple[TestClient, Engine],
-) -> tuple[TestClient, Engine, int, str, str]:
-    client, engine = auth_context
-    description_marker = "SYNTHETIC_T05_PRIVATE_TICKET_MARKER"
-    with engine.begin() as connection:
-        category_id = connection.scalar(
-            select(Category.id).order_by(Category.id).limit(1)
-        )
-        category_name = connection.scalar(
-            select(Category.name).where(Category.id == category_id)
-        )
-        ticket_id = connection.execute(
-            Ticket.__table__
-            .insert()
-            .values(
-                client_id=10001,
-                category_id=category_id,
-                priority="Media",
-                description=description_marker,
-            )
-            .returning(Ticket.id)
-        ).scalar_one()
-        operations_identity_id = connection.scalar(
-            select(Identity.id).where(Identity.username == "operaciones-demo")
-        )
-        connection.execute(
-            Session.__table__.insert().values(
-                identity_id=operations_identity_id,
-                token_hash=hashlib.sha256(b"synthetic-expired-token").hexdigest(),
-                expires_at=datetime.now(UTC) - timedelta(seconds=1),
-            )
-        )
-    return client, engine, ticket_id, category_name, description_marker
+@pytest.mark.parametrize("ttl", ["0", "not-a-number", "86400000000000"])
+def test_startup_rejects_invalid_session_ttl(ttl: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MDA_SESSION_TTL_SECONDS", ttl)
+
+    with pytest.raises(RuntimeError, match="MDA_SESSION_TTL_SECONDS"):
+        with TestClient(app):
+            pass
 
 
-@pytest.mark.parametrize(
-    ("method", "route"),
-    [
-        pytest.param("POST", "create", id="create"),
-        pytest.param("GET", "detail", id="detail"),
-        pytest.param("GET", "list", id="list"),
-    ],
-)
-@pytest.mark.parametrize(
-    "authorization",
-    [
-        pytest.param(None, id="absent"),
-        pytest.param("malformed-token", id="malformed"),
-        pytest.param("Bearer unknown-synthetic-token", id="unknown"),
-        pytest.param("Bearer synthetic-expired-token", id="expired"),
-    ],
-)
-def test_r3_ticket_routes_require_valid_authentication(
-    ticket_access_context: tuple[TestClient, Engine, int, str, str],
-    method: str,
-    route: str,
-    authorization: str | None,
+def test_login_uses_session_ttl_configured_at_startup(
+    seeded_auth_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client, engine, ticket_id, category_name, description_marker = ticket_access_context
-    path = {
-        "create": "/tickets",
-        "detail": f"/tickets/{ticket_id}",
-        "list": "/tickets",
-    }[route]
-    headers = {"Authorization": authorization} if authorization else {}
-    ticket_count_before = _ticket_count(engine)
-    body = {
-        "client_id": 10001,
-        "category": category_name,
-        "priority": "Media",
-        "description": "SYNTHETIC_T05_UNAUTHENTICATED_CREATE",
-    }
+    monkeypatch.setenv("MDA_SESSION_TTL_SECONDS", "90")
 
-    response = client.request(
-        method,
-        path,
-        headers=headers,
-        json=body if method == "POST" else None,
-    )
+    with TestClient(app) as client:
+        monkeypatch.setenv("MDA_SESSION_TTL_SECONDS", "600")
+        response = client.post(
+            "/auth/login",
+            json={
+                "username": "cliente-10001",
+                "password": SYNTHETIC_PASSWORDS["MDA_SEED_PASSWORD_CLIENT_10001"],
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["expires_in"] == 90
+    with seeded_auth_engine.connect() as connection:
+        created_at, expires_at = connection.execute(
+            select(Session.created_at, Session.expires_at)
+        ).one()
+    assert abs((expires_at - created_at).total_seconds() - 90) <= 5
+
+
+@pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
+@pytest.mark.parametrize("credential", ["missing", "wrong-scheme", "malformed", "unknown", "expired"])
+def test_r3_ticket_routes_require_active_sessions(
+    ticket_auth_context: tuple[TestClient, Engine, int], method: str, path: str, credential: str
+) -> None:
+    client, engine, ticket_id = ticket_auth_context
+    headers = {
+        "missing": {},
+        "wrong-scheme": {"Authorization": "Basic synthetic-credential"},
+        "malformed": {"Authorization": "Bearer synthetic malformed token"},
+        "unknown": {"Authorization": "Bearer " + "A" * 43},
+    }
+    if credential == "expired":
+        token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
+        expired_at = datetime.now(UTC) - timedelta(seconds=1)
+        with engine.begin() as connection:
+            connection.execute(Session.__table__.update().values(expires_at=expired_at))
+        headers[credential] = {"Authorization": f"Bearer {token}"}
+
+    before = ticket_rows(engine)
+    response = client.request(method, path.format(id=ticket_id), headers=headers[credential])
 
     assert response.status_code == 401
-    _assert_no_ticket_data(response, ticket_id, description_marker)
-    assert _ticket_count(engine) == ticket_count_before
+    assert response.json() == {"detail": {"code": "authentication_required"}}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert ticket_rows(engine) == before
 
 
-@pytest.mark.parametrize(
-    ("method", "route"),
-    [
-        pytest.param("POST", "create", id="create"),
-        pytest.param("GET", "detail", id="detail"),
-        pytest.param("GET", "list", id="list"),
-    ],
-)
-@pytest.mark.parametrize(
-    ("username", "password_environment_key"),
-    [
-        pytest.param(
-            "cliente-10001",
-            "MDA_SEED_PASSWORD_CLIENT_10001",
-            id="client",
-        ),
-        pytest.param(
-            "soporte-demo",
-            "MDA_SEED_PASSWORD_SUPPORT",
-            id="support",
-        ),
-    ],
-)
-def test_r3_valid_client_and_support_pass_ticket_authorization(
-    ticket_access_context: tuple[TestClient, Engine, int, str, str],
-    method: str,
-    route: str,
-    username: str,
-    password_environment_key: str,
+@pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
+def test_r4_ticket_routes_deny_operations(
+    ticket_auth_context: tuple[TestClient, Engine, int], method: str, path: str
 ) -> None:
-    client, engine, ticket_id, category_name, description_marker = ticket_access_context
-    login_response = client.post(
-        "/auth/login",
-        json={
-            "username": username,
-            "password": SYNTHETIC_PASSWORDS[password_environment_key],
-        },
-    )
-    assert login_response.status_code == 200
-    headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
-    path = {
-        "create": "/tickets",
-        "detail": f"/tickets/{ticket_id}",
-        "list": "/tickets",
-    }[route]
-    ticket_count_before = _ticket_count(engine)
-    body = {
-        "client_id": 10001,
-        "category": category_name,
-        "priority": "Media",
-        "description": "SYNTHETIC_T05_AUTHORIZED_CREATE",
-    }
+    client, engine, ticket_id = ticket_auth_context
+    token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
+    before = ticket_rows(engine)
 
     response = client.request(
-        method,
-        path,
-        headers=headers,
-        json=body if method == "POST" else None,
-    )
-
-    assert response.status_code == 501
-    _assert_no_ticket_data(response, ticket_id, description_marker)
-    assert _ticket_count(engine) == ticket_count_before
-
-
-@pytest.mark.parametrize(
-    ("method", "route"),
-    [
-        pytest.param("POST", "create", id="create"),
-        pytest.param("GET", "detail", id="detail"),
-        pytest.param("GET", "list", id="list"),
-    ],
-)
-def test_r4_operations_role_is_denied_ticket_routes(
-    ticket_access_context: tuple[TestClient, Engine, int, str, str],
-    method: str,
-    route: str,
-) -> None:
-    client, engine, ticket_id, category_name, description_marker = ticket_access_context
-    login_response = client.post(
-        "/auth/login",
-        json={
-            "username": "operaciones-demo",
-            "password": SYNTHETIC_PASSWORDS["MDA_SEED_PASSWORD_OPERATIONS"],
-        },
-    )
-    assert login_response.status_code == 200
-    headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
-    path = {
-        "create": "/tickets",
-        "detail": f"/tickets/{ticket_id}",
-        "list": "/tickets",
-    }[route]
-    ticket_count_before = _ticket_count(engine)
-    body = {
-        "client_id": 10001,
-        "category": category_name,
-        "priority": "Media",
-        "description": "SYNTHETIC_T05_OPERATIONS_CREATE",
-    }
-
-    response = client.request(
-        method,
-        path,
-        headers=headers,
-        json=body if method == "POST" else None,
+        method, path.format(id=ticket_id), headers={"Authorization": f"Bearer {token}"}
     )
 
     assert response.status_code == 403
-    _assert_no_ticket_data(response, ticket_id, description_marker)
-    assert _ticket_count(engine) == ticket_count_before
+    assert response.json() == {"detail": {"code": "forbidden"}}
+    assert ticket_rows(engine) == before
 
 
-def _assert_no_ticket_data(response, ticket_id: int, description_marker: str) -> None:
-    def contains_ticket_data(value) -> bool:
-        if isinstance(value, dict):
-            return bool(TICKET_RESPONSE_FIELDS.intersection(value)) or any(
-                contains_ticket_data(item) for item in value.values()
-            )
-        if isinstance(value, list):
-            return any(contains_ticket_data(item) for item in value)
-        return value == ticket_id or value == description_marker
-
-    assert not contains_ticket_data(response.json())
-
-
-def _ticket_count(engine: Engine) -> int:
+def test_r3_ticket_session_is_inactive_at_expiration(
+    auth_context: tuple[TestClient, Engine], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, engine = auth_context
+    token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
     with engine.connect() as connection:
-        return connection.scalar(select(func.count()).select_from(Ticket))
+        identity_id, expires_at = connection.execute(
+            select(Session.identity_id, Session.expires_at)
+        ).one()
+
+    clock = Mock(wraps=datetime)
+    monkeypatch.setattr(auth, "datetime", clock)
+
+    clock.now.return_value = expires_at - timedelta(microseconds=1)
+    assert find_active_session_identity(token) == AuthenticatedIdentity(
+        identity_id=identity_id, role="client", client_id=10001
+    )
+    clock.now.return_value = expires_at
+    assert find_active_session_identity(token) is None
 
 
-def _run_seed(environment: dict[str, str]) -> None:
-    result = subprocess.run(
-        [sys.executable, "-m", "app.seed"],
-        cwd=PROJECT_ROOT,
-        env=environment,
-        capture_output=True,
-        check=False,
-        text=True,
+def test_r3_rejects_session_expiring_during_lookup(
+    ticket_auth_context: tuple[TestClient, Engine, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, engine, _ = ticket_auth_context
+    token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
+    with engine.connect() as connection:
+        expires_at = connection.execute(select(Session.expires_at)).scalar_one()
+
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = expires_at - timedelta(microseconds=1)
+    monkeypatch.setattr(auth, "datetime", clock)
+
+    def expire_after_identity_lookup(_connection, statement, *_args):
+        if isinstance(statement, Select) and statement.selected_columns.contains_column(
+            Identity.__table__.c.id
+        ):
+            clock.now.return_value = expires_at
+
+    event.listen(Engine, "after_execute", expire_after_identity_lookup)
+    try:
+        response = client.get("/tickets", headers={"Authorization": f"Bearer {token}"})
+    finally:
+        event.remove(Engine, "after_execute", expire_after_identity_lookup)
+
+    assert clock.now.return_value == expires_at
+    assert response.status_code == 401
+    assert response.json() == {"detail": {"code": "authentication_required"}}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
+@pytest.mark.parametrize(
+    ("username", "password_name"),
+    [
+        pytest.param("cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001", id="client"),
+        pytest.param("soporte-demo", "MDA_SEED_PASSWORD_SUPPORT", id="support"),
+    ],
+)
+def test_ticket_routes_allow_client_and_support_to_reach_handlers(
+    ticket_auth_context: tuple[TestClient, Engine, int],
+    method: str,
+    path: str,
+    username: str,
+    password_name: str,
+    valid_ticket_payload: dict[str, int | str],
+) -> None:
+    client, engine, ticket_id = ticket_auth_context
+    token = login_as(client, username, password_name)
+    before = ticket_rows(engine)
+
+    response = client.request(
+        method,
+        path.format(id=ticket_id),
+        headers={"Authorization": f"Bearer {token}"},
+        json=valid_ticket_payload if method == "POST" else None,
     )
-    assert result.returncode == 0, (
-        f"Seed command exited {result.returncode}.\n"
-        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-    )
+
+    if method == "POST":
+        assert response.status_code == 201
+        assert len(ticket_rows(engine)) == len(before) + 1
+        return
+
+    assert response.status_code == 200
+    if path == "/tickets/{id}":
+        assert response.json()["id"] == ticket_id
+    else:
+        body = response.json()
+        assert [ticket["id"] for ticket in body["items"]] == [ticket_id]
+        assert body["total"] == 1
+    assert ticket_rows(engine) == before
+
+
+@pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
+def test_ticket_routes_document_bearer_access_errors(method: str, path: str) -> None:
+    schema = app.openapi()
+    assert schema["components"]["securitySchemes"]["TicketBearer"] == {
+        "type": "http",
+        "scheme": "bearer",
+    }
+    operation = schema["paths"][path][method.lower()]
+    assert {"TicketBearer": []} in operation["security"]
+
+    responses = operation["responses"]
+    for status_code, code in (("401", "authentication_required"), ("403", "forbidden")):
+        body = responses[status_code]["content"]["application/json"]["schema"]
+        assert body["type"] == "object"
+        assert "detail" in body["required"]
+        detail = body["properties"]["detail"]
+        assert detail["type"] == "object"
+        assert "code" in detail["required"]
+        assert detail["properties"]["code"] == {"type": "string", "const": code}
+
+    assert responses["401"]["headers"]["WWW-Authenticate"]["schema"] == {
+        "type": "string",
+        "const": "Bearer",
+    }

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from io import StringIO
 import os
 import subprocess
 import sys
@@ -6,10 +7,12 @@ import sys
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from psycopg.errors import CheckViolation
-from sqlalchemy import inspect
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine, URL
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.pool import NullPool
 
 from app.models import Category, Client, Identity, Session, Ticket
 
@@ -229,6 +232,59 @@ def test_support_identity_requires_a_level(fresh_migrated_engine: Engine) -> Non
 
     assert isinstance(error.value.orig, CheckViolation)
     assert error.value.orig.diag.constraint_name == "ck_identities_role_association"
+
+
+def test_offline_migrations_generate_sql_that_postgres_can_apply(fresh_database_url: URL) -> None:
+    output = StringIO()
+    config = Config("alembic.ini", output_buffer=output)
+    command.upgrade(config, "head", sql=True)
+
+    engine = create_engine(fresh_database_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    with engine.connect() as connection:
+        connection.exec_driver_sql(output.getvalue())
+        applied_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
+    assert applied_revision == ScriptDirectory.from_config(config).get_current_head()
+
+
+@pytest.mark.parametrize("support_level", [2, None], ids=["valid-level", "missing-level"])
+def test_support_level_upgrade_checks_existing_identities(
+    fresh_database_url: URL, monkeypatch: pytest.MonkeyPatch, support_level: int | None
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", fresh_database_url.render_as_string(hide_password=False))
+    config = Config("alembic.ini")
+    command.upgrade(config, "0001_initial_schema")
+    engine = create_engine(fresh_database_url, poolclass=NullPool)
+    with engine.begin() as connection:
+        identity_id = connection.scalar(
+            Identity.__table__
+            .insert()
+            .values(
+                username="legacy-support",
+                password_hash="synthetic-hash",
+                role="support",
+                support_level=support_level,
+            )
+            .returning(Identity.id)
+        )
+
+    if support_level is None:
+        with pytest.raises(
+            (DBAPIError, RuntimeError), match=rf"support identities have NULL values \(ids: {identity_id}\)"
+        ):
+            command.upgrade(config, "0002_require_support_level")
+        expected_revision = "0001_initial_schema"
+    else:
+        command.upgrade(config, "0002_require_support_level")
+        expected_revision = "0002_require_support_level"
+
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == expected_revision
+        assert connection.execute(
+            Identity.__table__
+            .select()
+            .with_only_columns(Identity.support_level)
+            .where(Identity.id == identity_id)
+        ).scalar_one() == support_level
 
 
 def test_migration_can_run_after_seed(

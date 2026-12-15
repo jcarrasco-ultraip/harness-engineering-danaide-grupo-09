@@ -1,14 +1,17 @@
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import subprocess
 import sys
+from threading import Barrier, BrokenBarrierError
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Select, event, select
 from sqlalchemy.engine import Engine
 
 from app.models import Category, Client, Identity
+from app.seed import CLIENT_IDS, SEED_IDENTITIES, seed_initial_data
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -84,6 +87,41 @@ def test_seed_is_idempotent_and_preserves_ids_and_counts(
     _run_seed(seed_environment)
 
     assert _seed_snapshot(engine) == first_snapshot
+
+
+def test_seed_succeeds_twice_when_run_concurrently(fresh_migrated_engine: Engine) -> None:
+    first_client_read = Barrier(2)
+
+    @event.listens_for(fresh_migrated_engine, "after_cursor_execute")
+    def synchronize_client_reads(
+        connection, cursor, statement, parameters, context, executemany
+    ):
+        query = getattr(context.compiled, "statement", None)
+        if isinstance(query, Select) and Client.__table__ in query.get_final_froms():
+            try:
+                # If both transactions can read before writing, make them see the same state.
+                first_client_read.wait(timeout=3)
+            except BrokenBarrierError:
+                # A serialized seed allows only one of these reads at a time.
+                pass
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            executions = [
+                executor.submit(seed_initial_data, fresh_migrated_engine, SYNTHETIC_PASSWORDS)
+                for _ in range(2)
+            ]
+            for execution in executions:
+                execution.result(timeout=20)
+    finally:
+        event.remove(fresh_migrated_engine, "after_cursor_execute", synchronize_client_reads)
+
+    with fresh_migrated_engine.connect() as connection:
+        assert sorted(connection.scalars(select(Client.id))) == sorted(CLIENT_IDS)
+        assert sorted(connection.scalars(select(Category.name))) == sorted(EXPECTED_CATEGORIES)
+        assert sorted(connection.scalars(select(Identity.username))) == sorted(
+            identity.username for identity in SEED_IDENTITIES
+        )
 
 
 def test_r1_seeded_password_hashes_are_argon2id_and_verifiable(

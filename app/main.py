@@ -1,22 +1,30 @@
 """Minimal FastAPI application and database readiness check for MDA-1."""
 
-import os
-from typing import NoReturn
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import ArgumentError
 
-from app.auth import (
-    AuthenticatedIdentity,
-    InvalidCredentials,
-    authenticate_and_create_session,
-    require_ticket_access,
-)
+from app.auth import InvalidCredentials, authenticate_and_create_session, session_ttl_seconds
+from app.database import get_database_url
+from app.http import ConfidentialityMiddleware, INTERNAL_ERROR_RESPONSE, configure_http_logging
+from app.tickets import router as tickets_router
 
-app = FastAPI(title="Mesa de Ayuda")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, int]]:
+    configure_http_logging()
+    yield {"session_ttl_seconds": session_ttl_seconds()}
+
+
+app = FastAPI(title="Mesa de Ayuda", lifespan=lifespan, responses={500: INTERNAL_ERROR_RESPONSE})
+app.add_middleware(ConfidentialityMiddleware)
+app.include_router(tickets_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -38,9 +46,13 @@ class LoginRequest(BaseModel):
 
 
 @app.post("/auth/login")
-def login(request: LoginRequest) -> dict[str, str | int]:
+def login(credentials: LoginRequest, request: Request) -> dict[str, str | int]:
     try:
-        session = authenticate_and_create_session(request.username, request.password)
+        session = authenticate_and_create_session(
+            credentials.username,
+            credentials.password,
+            expires_in=request.state.session_ttl_seconds,
+        )
     except InvalidCredentials:
         raise HTTPException(
             status_code=401,
@@ -54,35 +66,6 @@ def login(request: LoginRequest) -> dict[str, str | int]:
     }
 
 
-@app.post("/tickets")
-def create_ticket(
-    _identity: AuthenticatedIdentity = Depends(require_ticket_access),
-) -> None:
-    _ticket_operation_not_implemented()
-
-
-@app.get("/tickets/{ticket_id}")
-def get_ticket(
-    ticket_id: str,
-    _identity: AuthenticatedIdentity = Depends(require_ticket_access),
-) -> None:
-    _ticket_operation_not_implemented()
-
-
-@app.get("/tickets")
-def list_tickets(
-    _identity: AuthenticatedIdentity = Depends(require_ticket_access),
-) -> None:
-    _ticket_operation_not_implemented()
-
-
-def _ticket_operation_not_implemented() -> NoReturn:
-    raise HTTPException(
-        status_code=501,
-        detail={"code": "ticket_operation_not_implemented"},
-    )
-
-
 @app.get("/health/live")
 def liveness() -> dict[str, str]:
     """Report that the API process can handle requests."""
@@ -92,17 +75,12 @@ def liveness() -> dict[str, str]:
 @app.get("/health/ready")
 def readiness() -> dict[str, str]:
     """Report readiness only when the configured PostgreSQL database responds."""
-    database_url = os.environ.get("DATABASE_URL")
-    if not database_url:
-        raise HTTPException(
-            status_code=503,
-            detail={"code": "database_unavailable"},
-        )
-
     try:
-        with psycopg.connect(database_url, connect_timeout=2) as connection:
+        database_url = get_database_url().set(drivername="postgresql")
+        dsn = database_url.render_as_string(hide_password=False)
+        with psycopg.connect(dsn, connect_timeout=2) as connection:
             connection.execute("SELECT 1")
-    except psycopg.Error:
+    except (ArgumentError, RuntimeError, ValueError, psycopg.Error):
         raise HTTPException(
             status_code=503,
             detail={"code": "database_unavailable"},

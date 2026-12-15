@@ -12,10 +12,13 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    column,
     text,
 )
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.catalogs import TICKET_PRIORITIES
 
 
 class Base(DeclarativeBase):
@@ -111,7 +114,7 @@ class Ticket(Base):
     __tablename__ = "tickets"
     __table_args__ = (
         CheckConstraint(
-            "priority IN ('Baja', 'Media', 'Alta', 'Urgente')",
+            column("priority").in_(TICKET_PRIORITIES),
             name="ck_tickets_priority_allowed",
         ),
         CheckConstraint("level BETWEEN 1 AND 3", name="ck_tickets_level_range"),

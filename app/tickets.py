@@ -1,0 +1,612 @@
+"""Ticket creation, detail, list, and their shared authorization policy."""
+
+from collections import Counter
+from datetime import UTC, datetime
+from functools import partial
+from json import JSONDecodeError
+import logging
+import re
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy import Select, case, create_engine, func, select
+from sqlalchemy.engine import Connection, Row
+from sqlalchemy.exc import DBAPIError
+
+from app.auth import AuthenticatedIdentity, find_active_session_identity
+from app.catalogs import CATEGORY_NAMES, TICKET_PRIORITIES
+from app.database import get_database_url
+from app.http import INTERNAL_ERROR_CODE, coded_error_content as _coded_error_content
+from app.models import Category, Client, Ticket
+
+
+logger = logging.getLogger(__name__)
+
+_AUTHENTICATION_REQUIRED = "authentication_required"
+_FORBIDDEN = "forbidden"
+_TICKET_NOT_FOUND = "ticket_not_found"
+_TICKET_CREATION_FAILED = "ticket_creation_failed"
+_BEARER_CHALLENGE = "Bearer"
+_MAX_BIGINT = 2**63 - 1
+_DATE_FILTER_PATTERN = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}"
+    r"(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])"
+)
+_DATE_FILTER_FORMAT = (
+    "Use YYYY-MM-DD and HH:MM, with optional seconds and up to six fractional digits. "
+    "A time zone is required (Z or a numeric UTC offset)."
+)
+_SERVER_TICKET_FIELDS = {"id", "created_at", "status", "assignee_id", "level"}
+
+
+router = APIRouter(
+    prefix="/tickets",
+    tags=["tickets"],
+    responses={
+        401: {
+            "description": "An active Bearer session is required.",
+            "headers": {
+                "WWW-Authenticate": {"schema": {"type": "string", "const": _BEARER_CHALLENGE}},
+            },
+            "content": _coded_error_content(_AUTHENTICATION_REQUIRED),
+        },
+        403: {
+            "description": "The authenticated identity is forbidden from this operation.",
+            "content": _coded_error_content(_FORBIDDEN),
+        },
+    },
+)
+ticket_bearer = HTTPBearer(scheme_name="TicketBearer", auto_error=False)
+
+
+def require_ticket_access(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(ticket_bearer)],
+) -> AuthenticatedIdentity:
+    identity = None
+    if credentials is not None:
+        token = credentials.credentials.lstrip(" ")
+        if re.fullmatch(r"[A-Za-z0-9_-]+", token):
+            identity = find_active_session_identity(token)
+
+    if identity is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": _AUTHENTICATION_REQUIRED},
+            headers={"WWW-Authenticate": _BEARER_CHALLENGE},
+        )
+    if identity.role not in {"client", "support"}:
+        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+    return identity
+
+
+TicketIdentity = Annotated[AuthenticatedIdentity, Depends(require_ticket_access)]
+
+
+class TicketCreationRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    client_id: int = Field(
+        gt=0, description="Positive JSON integer without decimal or exponent notation."
+    )
+    category: str = Field(min_length=1, json_schema_extra={"enum": list(CATEGORY_NAMES)})
+    priority: str = Field(min_length=1, json_schema_extra={"enum": list(TICKET_PRIORITIES)})
+    description: str = Field(min_length=1, max_length=5000, description="UTF-8 text without NUL characters.")
+
+    @field_validator("category", "priority", "description")
+    @classmethod
+    def require_nonblank_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Field must not be blank")
+        return value
+
+    @field_validator("description")
+    @classmethod
+    def reject_nul_character(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Description must not contain NUL characters")
+        return value
+
+
+class TicketFieldError(BaseModel):
+    type: str
+    loc: list[str | int]
+    msg: str
+
+
+class TicketCreationValidationError(BaseModel):
+    detail: list[TicketFieldError]
+
+
+class TicketResponse(BaseModel):
+    id: int
+    client_id: int
+    category: str
+    priority: str
+    description: str
+    created_at: datetime
+    status: str
+    assignee_id: int | None
+    level: int
+
+    @classmethod
+    def from_row(cls, row: Row, *, category: str) -> "TicketResponse":
+        return cls(
+            id=row.id,
+            client_id=row.client_id,
+            category=category,
+            priority=row.priority,
+            description=row.description,
+            created_at=row.created_at.astimezone(UTC),
+            status=row.status,
+            assignee_id=row.assignee_id,
+            level=row.level,
+        )
+
+
+TicketPage = Annotated[int, Field(ge=1)]
+TicketPageSize = Annotated[int, Field(ge=1, le=100)]
+
+
+class TicketListResponse(BaseModel):
+    items: list[TicketResponse]
+    page: TicketPage
+    page_size: TicketPageSize
+    total: int
+
+
+async def read_ticket_creation(request: Request, _identity: TicketIdentity) -> object:
+    """Parse JSON only after the ticket access check has succeeded."""
+    try:
+        return await request.json()
+    except (JSONDecodeError, UnicodeDecodeError):
+        raise RequestValidationError(
+            [{"type": "json_invalid", "loc": ("body",), "msg": "Body must be valid JSON"}]
+        ) from None
+
+
+def _validate_ticket_creation(
+    connection: Connection, body: object, identity: AuthenticatedIdentity
+) -> tuple[TicketCreationRequest, int]:
+    has_unknown_fields = False
+    if isinstance(body, dict):
+        known_fields = TicketCreationRequest.model_fields.keys() | _SERVER_TICKET_FIELDS
+        known_body = {field: value for field, value in body.items() if field in known_fields}
+        # Unknown keys may contain private text or characters that cannot be serialized.
+        has_unknown_fields = len(known_body) != len(body)
+        body = known_body
+
+    basic_errors = []
+    try:
+        payload = TicketCreationRequest.model_validate(body)
+    except ValidationError as error:
+        payload = None
+        basic_errors = error.errors(include_input=False, include_context=False, include_url=False)
+
+    if payload is not None and not has_unknown_fields:
+        if identity.role == "client" and payload.client_id != identity.client_id:
+            raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+
+        category_id, reference_errors = _validate_ticket_references(
+            connection,
+            identity,
+            client_id=payload.client_id,
+            category=payload.category,
+            priority=payload.priority,
+        )
+        if reference_errors:
+            raise RequestValidationError(reference_errors)
+        assert category_id is not None
+        return payload, category_id
+
+    errors = [{**item, "loc": ("body", *item["loc"])} for item in basic_errors]
+    if has_unknown_fields:
+        errors.append({"type": "extra_forbidden", "loc": ("body",), "msg": "Unknown fields are not permitted"})
+    if isinstance(body, dict) and all(item["loc"] for item in basic_errors):
+        invalid_fields = {item["loc"][0] for item in basic_errors}
+        # The strict schema leaves fields that passed validation unchanged.
+        valid_references = {
+            field: body[field]
+            for field in ("client_id", "category", "priority")
+            if field in body and field not in invalid_fields
+        }
+        _, reference_errors = _validate_ticket_references(connection, identity, **valid_references)
+        errors.extend(reference_errors)
+    raise RequestValidationError(errors)
+
+
+def _client_exists(connection: Connection, client_id: int) -> bool:
+    if client_id > _MAX_BIGINT:
+        return False
+    return connection.scalar(select(Client.id).where(Client.id == client_id)) is not None
+
+
+def _validate_ticket_references(
+    connection: Connection,
+    identity: AuthenticatedIdentity,
+    *,
+    client_id: int | None = None,
+    category: str | None = None,
+    priority: str | None = None,
+) -> tuple[int | None, list[dict[str, object]]]:
+    # Only support can check arbitrary client IDs.
+    support_client_id = client_id if identity.role == "support" else None
+    client_is_unknown = support_client_id is not None and not _client_exists(connection, support_client_id)
+
+    category_id = None
+    if category in CATEGORY_NAMES:
+        stored_category = connection.execute(
+            select(Category.id, Category.name).where(Category.name == category)
+        ).one_or_none()
+        if stored_category is not None and stored_category.name == category:
+            category_id = stored_category.id
+
+    invalid_fields: dict[str, str] = {}
+    if client_is_unknown:
+        invalid_fields["client_id"] = "Client does not exist"
+    if category is not None and category_id is None:
+        invalid_fields["category"] = "Category is not available in the initial catalog"
+    if priority is not None and priority not in TICKET_PRIORITIES:
+        invalid_fields["priority"] = "Priority is not in the ticket catalog"
+    return category_id, [
+        {"type": "value_error", "loc": ("body", field), "msg": message}
+        for field, message in invalid_fields.items()
+    ]
+
+
+@router.post(
+    "",
+    status_code=201,
+    responses={
+        422: {"model": TicketCreationValidationError, "description": "Invalid ticket body."},
+        500: {
+            "description": "The creation transaction failed or an unexpected request failure occurred.",
+            "content": _coded_error_content(_TICKET_CREATION_FAILED, INTERNAL_ERROR_CODE),
+        },
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": TicketCreationRequest.model_json_schema()}},
+        },
+    },
+)
+def create_ticket(
+    identity: TicketIdentity,
+    body: Annotated[object, Depends(read_ticket_creation)],
+) -> TicketResponse:
+    engine = create_engine(get_database_url(), hide_parameters=True)
+    try:
+        with engine.begin() as connection:
+            payload, category_id = _validate_ticket_creation(connection, body, identity)
+            row = connection.execute(
+                Ticket.__table__
+                .insert()
+                .values(
+                    client_id=payload.client_id,
+                    category_id=category_id,
+                    priority=payload.priority,
+                    description=payload.description,
+                )
+                .returning(Ticket.__table__)
+            ).one()
+            ticket = TicketResponse.from_row(row, category=payload.category)
+        return ticket
+    except DBAPIError:
+        # PostgreSQL errors can contain submitted values, even with hidden bind parameters.
+        logger.error("Ticket creation transaction failed")
+        raise HTTPException(status_code=500, detail={"code": _TICKET_CREATION_FAILED}) from None
+    finally:
+        engine.dispose()
+
+
+def _decimal_digits(value: str, *, label: str) -> str:
+    if not re.fullmatch(r"[0-9]+", value):
+        raise ValueError(f"{label} must use decimal digits")
+    return value.lstrip("0") or "0"
+
+
+class TicketListPagination(BaseModel):
+    page: Annotated[
+        TicketPage, BeforeValidator(partial(_decimal_digits, label="Page"))
+    ] = Field(default=1, description="Page number written with decimal digits.")
+    page_size: Annotated[
+        TicketPageSize, BeforeValidator(partial(_decimal_digits, label="Page size"))
+    ] = Field(default=20, description="Page size written with decimal digits.")
+
+
+def _decimal_client_filter_id(value: str) -> int:
+    digits = _decimal_digits(value, label="Client ID")
+    # An ID with more digits than bigint cannot match any stored client.
+    if len(digits) > len(str(_MAX_BIGINT)):
+        return _MAX_BIGINT + 1
+    return int(digits)
+
+
+_TICKET_WITH_CATEGORY = select(Ticket.__table__, Category.name.label("category")).join(
+    Category, Category.id == Ticket.category_id
+)
+
+
+_TICKET_SORT_COLUMNS = {
+    "created_at": Ticket.created_at,
+    "priority": case(
+        {priority: rank for rank, priority in enumerate(TICKET_PRIORITIES, start=1)},
+        value=Ticket.priority,
+    ),
+}
+_TICKET_SORT_DIRECTIONS = ("asc", "desc")
+_TICKET_LIST_QUERY_PARAMETERS = frozenset(
+    {
+        "client_id",
+        "category",
+        "priority",
+        "created_from",
+        "created_to",
+        "sort_by",
+        "sort_direction",
+    }
+) | TicketListPagination.model_fields.keys()
+
+
+def _scope_ticket_query(statement: Select, identity: AuthenticatedIdentity) -> Select:
+    if identity.role == "client":
+        return statement.where(Ticket.client_id == identity.client_id)
+    return statement
+
+
+def _query_field_error(field: str, message: str) -> dict[str, object]:
+    return {"type": "value_error", "loc": ("query", field), "msg": message}
+
+
+def _require_client_filter_access(identity: AuthenticatedIdentity, client_id: int | None) -> None:
+    if identity.role == "client" and client_id is not None and client_id != identity.client_id:
+        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+
+
+def _list_client_reference_error(connection: Connection, client_id: int) -> dict[str, object] | None:
+    if not _client_exists(connection, client_id):
+        return _query_field_error("client_id", "Client does not exist")
+    return None
+
+
+def _check_client_filter_with_invalid_query(
+    identity: AuthenticatedIdentity, value: str
+) -> dict[str, object] | None:
+    try:
+        client_id = _decimal_client_filter_id(value)
+    except ValueError:
+        return None
+    if client_id <= 0:
+        return None
+
+    _require_client_filter_access(identity, client_id)
+    if identity.role != "support":
+        return None
+
+    engine = create_engine(get_database_url(), hide_parameters=True)
+    try:
+        with engine.connect() as connection:
+            return _list_client_reference_error(connection, client_id)
+    finally:
+        engine.dispose()
+
+
+def _validate_ticket_list_query_parameters(request: Request, identity: TicketIdentity) -> None:
+    """Check each decoded name before FastAPI reads individual scalar values."""
+    occurrences = Counter(name for name, _ in request.query_params.multi_items())
+    errors = []
+    for name, count in occurrences.items():
+        if name not in _TICKET_LIST_QUERY_PARAMETERS:
+            errors.append(_query_field_error(name, "Unknown query parameter"))
+        elif count > 1:
+            errors.append(_query_field_error(name, "Query parameter may only occur once"))
+
+    if not errors:
+        return
+    if occurrences["client_id"] == 1:
+        client_error = _check_client_filter_with_invalid_query(identity, request.query_params["client_id"])
+        if client_error is not None:
+            errors.append(client_error)
+    raise RequestValidationError(errors)
+
+
+def _parse_ticket_list_pagination(
+    request: Request,
+) -> tuple[TicketListPagination | None, list[dict[str, object]]]:
+    values = {
+        field: value
+        for field, value in request.query_params.items()
+        if field in TicketListPagination.model_fields
+    }
+    try:
+        return TicketListPagination.model_validate(values), []
+    except ValidationError as error:
+        return None, [
+            {**item, "loc": ("query", *item["loc"])}
+            for item in error.errors(include_input=False, include_context=False, include_url=False)
+        ]
+
+
+def _apply_ticket_filters_and_order(
+    statement: Select,
+    *,
+    category: str | None,
+    priority: str | None,
+    created_from: str | None,
+    created_to: str | None,
+    sort_by: str,
+    sort_direction: str,
+) -> tuple[Select | None, list[dict[str, object]]]:
+    errors = []
+    for field, value, catalog, column in (
+        ("category", category, CATEGORY_NAMES, Category.name),
+        ("priority", priority, TICKET_PRIORITIES, Ticket.priority),
+    ):
+        if value is None:
+            continue
+        if value in catalog:
+            statement = statement.where(column == value)
+        else:
+            errors.append(_query_field_error(field, "Value is not in the ticket catalog"))
+
+    dates = {}
+    for field, value in (("created_from", created_from), ("created_to", created_to)):
+        if value is None:
+            continue
+        try:
+            if _DATE_FILTER_PATTERN.fullmatch(value) is None:
+                raise ValueError
+            dates[field] = datetime.fromisoformat(value.replace("z", "Z")).astimezone(UTC)
+        except (ValueError, OverflowError):
+            errors.append(_query_field_error(field, _DATE_FILTER_FORMAT))
+
+    lower, upper = dates.get("created_from"), dates.get("created_to")
+    if lower is not None and upper is not None and lower > upper:
+        message = "The creation date range must be in chronological order"
+        errors.extend(_query_field_error(field, message) for field in ("created_from", "created_to"))
+
+    if sort_by not in _TICKET_SORT_COLUMNS:
+        errors.append(_query_field_error("sort_by", "Sort field must be created_at or priority"))
+    if sort_direction not in _TICKET_SORT_DIRECTIONS:
+        errors.append(_query_field_error("sort_direction", "Sort direction must be asc or desc"))
+    if errors:
+        return None, errors
+
+    if lower is not None:
+        statement = statement.where(Ticket.created_at >= lower)
+    if upper is not None:
+        statement = statement.where(Ticket.created_at <= upper)
+
+    column = _TICKET_SORT_COLUMNS[sort_by]
+    primary_order = column.asc() if sort_direction == "asc" else column.desc()
+    return statement.order_by(primary_order, Ticket.id.asc()), []
+
+
+@router.get(
+    "",
+    dependencies=[Depends(_validate_ticket_list_query_parameters)],
+    responses={422: {"model": TicketCreationValidationError, "description": "Invalid ticket query parameters."}},
+    openapi_extra={
+        "parameters": [
+            {"name": name, "in": "query", "required": False, "schema": schema}
+            for name, schema in TicketListPagination.model_json_schema()["properties"].items()
+        ],
+    },
+)
+def list_tickets(
+    request: Request,
+    identity: TicketIdentity,
+    client_id: Annotated[
+        int | None,
+        Query(gt=0, description="Positive client ID written with decimal digits."),
+        BeforeValidator(_decimal_client_filter_id),
+    ] = None,
+    category: Annotated[str | None, Query(json_schema_extra={"enum": list(CATEGORY_NAMES)})] = None,
+    priority: Annotated[str | None, Query(json_schema_extra={"enum": list(TICKET_PRIORITIES)})] = None,
+    created_from: Annotated[
+        str | None,
+        Query(description=f"Inclusive start. {_DATE_FILTER_FORMAT}"),
+    ] = None,
+    created_to: Annotated[
+        str | None,
+        Query(description=f"Inclusive end. {_DATE_FILTER_FORMAT}"),
+    ] = None,
+    sort_by: Annotated[
+        str,
+        Query(
+            description="Primary sort field. Ties are ordered by ascending ticket ID.",
+            json_schema_extra={"enum": list(_TICKET_SORT_COLUMNS)},
+        ),
+    ] = "created_at",
+    sort_direction: Annotated[
+        str,
+        Query(json_schema_extra={"enum": list(_TICKET_SORT_DIRECTIONS)}),
+    ] = "desc",
+) -> TicketListResponse:
+    _require_client_filter_access(identity, client_id)
+
+    statement = _scope_ticket_query(_TICKET_WITH_CATEGORY, identity)
+    engine = create_engine(
+        get_database_url(),
+        hide_parameters=True,
+        isolation_level="REPEATABLE READ",
+        execution_options={"postgresql_readonly": True},
+    )
+    try:
+        with engine.begin() as connection:
+            client_error = None
+            if identity.role == "support" and client_id is not None:
+                client_error = _list_client_reference_error(connection, client_id)
+                statement = statement.where(Ticket.client_id == client_id)
+            statement, filter_errors = _apply_ticket_filters_and_order(
+                statement,
+                category=category,
+                priority=priority,
+                created_from=created_from,
+                created_to=created_to,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
+            )
+            pagination, pagination_errors = _parse_ticket_list_pagination(request)
+            errors = [*filter_errors, *pagination_errors]
+            if client_error is not None:
+                errors.insert(0, client_error)
+            if errors:
+                raise RequestValidationError(errors)
+            assert statement is not None and pagination is not None
+            total = connection.execute(
+                select(func.count()).select_from(statement.order_by(None).subquery())
+            ).scalar_one()
+            offset = (pagination.page - 1) * pagination.page_size
+            items = []
+            # Out-of-range pages also include offsets larger than PostgreSQL bigint.
+            if offset < total:
+                items = [
+                    TicketResponse.from_row(row, category=row.category)
+                    for row in connection.execute(
+                        statement.limit(pagination.page_size).offset(offset)
+                    )
+                ]
+    finally:
+        engine.dispose()
+
+    return TicketListResponse(
+        items=items,
+        page=pagination.page,
+        page_size=pagination.page_size,
+        total=total,
+    )
+
+
+@router.get(
+    "/{id}",
+    responses={
+        404: {
+            "description": "No ticket with that ID is visible to the authenticated identity.",
+            "content": _coded_error_content(_TICKET_NOT_FOUND),
+        },
+        422: {"model": TicketCreationValidationError, "description": "Invalid ticket ID."},
+    },
+)
+def get_ticket(
+    identity: TicketIdentity,
+    id: Annotated[
+        int,
+        Path(gt=0, le=_MAX_BIGINT, description="Positive ticket ID written with decimal digits."),
+        BeforeValidator(partial(_decimal_digits, label="Ticket ID")),
+    ],
+) -> TicketResponse:
+    statement = _TICKET_WITH_CATEGORY.where(Ticket.id == id)
+    engine = create_engine(get_database_url(), hide_parameters=True)
+    try:
+        with engine.connect() as connection:
+            row = connection.execute(_scope_ticket_query(statement, identity)).one_or_none()
+    finally:
+        engine.dispose()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
+    return TicketResponse.from_row(row, category=row.category)

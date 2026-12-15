@@ -10,7 +10,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mesa_ayuda -d mesa_ayuda"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mesa_ayuda -d mesa_ayuda"]
       interval: 2s
       timeout: 3s
       retries: 15
@@ -60,7 +60,7 @@ services:
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mesa_ayuda -d mesa_ayuda_test"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mesa_ayuda -d mesa_ayuda_test"]
       interval: 2s
       timeout: 3s
       retries: 15
