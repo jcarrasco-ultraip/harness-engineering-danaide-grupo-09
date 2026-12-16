@@ -2,7 +2,8 @@
 
 Uso: python gates/trazabilidad.py
 Lee specs/backlog.md. Para cada fase tachada ([x]) busca su spec y exige un test test_r<n>_... por
-cada criterio R<n>. Si falta alguno, sale con 1: la casilla dice «terminado» y los tests no.
+cada criterio R<n>. También reconoce prefijos combinados como test_r7_r10_r11_....
+Si falta alguno, sale con 1: la casilla dice «terminado» y los tests no.
 Las fases sin tachar no frenan: se informa su cobertura como aviso.
 
 Es el mismo chequeo de nombres que hace cerrar-fase (verificar_cierre.py), corrido en el CI para
@@ -22,7 +23,7 @@ FASE = re.compile(r"^\s*[-*]\s+\[(?P<marca>[ xX])\]\s+(?P<resto>.*)$", re.M)
 CLAVE = re.compile(r"MDA-\d+", re.I)
 LINK_SPEC = re.compile(r"\]\(([^)]*spec\.md)\)")
 CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
-TEST_POR_NOMBRE = re.compile(r"^\s*(?:async\s+)?def\s+test_r(\d+)(?:_|\()", re.M | re.I)
+TEST_POR_NOMBRE = re.compile(r"^\s*(?:async\s+)?def\s+test((?:_r\d+)+)(?:_|\()", re.M | re.I)
 
 
 def anotar(nivel, mensaje):
@@ -61,7 +62,8 @@ def tests_por_criterio():
         if any(parte in EXCLUIR for parte in archivo.parts):
             continue
         texto = archivo.read_text(encoding="utf-8", errors="ignore")
-        cubiertos.update(int(n) for n in TEST_POR_NOMBRE.findall(texto))
+        for prefijo in TEST_POR_NOMBRE.findall(texto):
+            cubiertos.update(int(n) for n in re.findall(r"_r(\d+)", prefijo, re.I))
     return cubiertos
 
 

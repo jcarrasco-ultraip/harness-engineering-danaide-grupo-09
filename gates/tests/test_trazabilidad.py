@@ -44,6 +44,38 @@ def test_fase_tachada_con_todos_los_tests_pasa(repo):
     assert trazabilidad.main() == 0
 
 
+@pytest.mark.parametrize("definicion", [
+    "def test_r1_r2_crea():",
+    "async def test_r2_r1_consulta():",
+    "def test_r1_r2():",
+])
+def test_fase_tachada_con_requisitos_combinados_pasa(repo, definicion):
+    backlog(repo, "x")
+    (repo / "tests/test_tickets.py").write_text(
+        f"{definicion}\n    pass\n", encoding="utf-8")
+    assert trazabilidad.main() == 0
+
+
+def test_reconoce_requisitos_de_varios_digitos(repo):
+    (repo / "tests/test_tickets.py").write_text(
+        "def test_r7_r10_r11_crea_ticket():\n    pass\n", encoding="utf-8")
+    assert trazabilidad.tests_por_criterio() == {7, 10, 11}
+
+
+def test_requisitos_combinados_no_ocultan_un_requisito_faltante(repo, capsys):
+    backlog(repo, "x")
+    (repo / "tests/test_tickets.py").write_text(
+        "def test_r1_r20_crea():\n    pass\n", encoding="utf-8")
+    assert trazabilidad.main() == 1
+    assert "le faltan tests: R2." in capsys.readouterr().out
+
+
+def test_no_cuenta_numeros_ni_requisitos_fuera_del_prefijo(repo):
+    (repo / "tests/test_tickets.py").write_text(
+        "def test_r1_crea_20_tickets_r2():\n    pass\n", encoding="utf-8")
+    assert trazabilidad.tests_por_criterio() == {1}
+
+
 def test_fase_sin_tachar_solo_avisa(repo, capsys):
     backlog(repo, " ")
     assert trazabilidad.main() == 0
