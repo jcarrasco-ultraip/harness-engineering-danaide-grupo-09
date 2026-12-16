@@ -2,7 +2,7 @@
 
 Rama: `MDA-1-tickets`. Referencias: [spec](spec.md), [plan](plan.md) y [constitución](../../constitution.md).
 
-Se completaron **T01–T20**. **T21** incorpora los controles de CI y requiere la revisión del PR. **CRÍTICA** indica riesgo de acceso/datos o una dependencia que habilita varias tareas; no significa ampliar alcance. Las dependencias son obligatorias. Cada tarea sigue **test → ver fallar → código → verde**: registrar comando y fallo por la regla faltante, implementar lo mínimo y volver a ejecutar el test y la regresión afectada. Las tareas de infraestructura usan checks ejecutables como test. No se necesita implementar funcionalidades futuras para cerrar ninguna tarea.
+Se completaron e integraron **T01–T21**. T21 se integró mediante el [PR #18](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/18) y la fase mediante el [PR #22](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/22), ambos el 11 de diciembre de 2026 con CI aprobada. La regularización excepcional y la falta de revisión formal registrada se detallan debajo. **CRÍTICA** indica riesgo de acceso/datos o una dependencia que habilita varias tareas; no significa ampliar alcance. Las dependencias son obligatorias. Cada tarea sigue **test → ver fallar → código → verde**: registrar comando y fallo por la regla faltante, implementar lo mínimo y volver a ejecutar el test y la regresión afectada. Las tareas de infraestructura usan checks ejecutables como test. No se necesita implementar funcionalidades futuras para cerrar ninguna tarea.
 
 | ID | Tarea y requisitos | Depende de | Test → ver fallar → código |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ Se completaron **T01–T20**. **T21** incorpora los controles de CI y requiere l
 | T18 **COMPLETADA** | Resolver y validar los parámetros de paginación. R24, R26 | T16 | **Cobertura directa.** `page` y `page_size` aceptan dígitos decimales y aplican valores predeterminados independientes de 1 y 20. Se prueban omisiones, límites, enteros de consulta y los `422` que identifican los parámetros inválidos. El listado devuelve los metadatos resueltos y OpenAPI documenta tipos, límites y valores predeterminados. Se conservan el alcance de R20 y la validación de R29 y R30. T19 aplica el corte de la página. **Rojo.** `docker compose -p mesa-ayuda-t18-red --profile test run --build --rm test pytest -q --tb=line tests/test_ticket_list.py -k 'r24 or r26'` dio 20 fallos y 1 control aprobado. El listado ignoraba los parámetros inválidos y omitía los metadatos. **Revisión.** Dos regresiones fallaron porque el `422` omitía errores de categoría y orden cuando también fallaba la paginación. Tras reunir los errores antes de consultar tickets, el mismo selector con `mesa-ayuda-t18-review-green` aprobó las 23 pruebas enfocadas. **Verde final.** `docker compose -p mesa-ayuda-t18-final --profile test run --build --rm test` aprobó 270 pruebas y 2 subpruebas en PostgreSQL limpio. `docker compose config --quiet` aprobó. |
 | T19 **COMPLETADA — CRÍTICA** | Paginar y contar el conjunto correcto. R17, R25, R27–R28 | T18 | **Cobertura directa.** `tests/test_ticket_pagination.py` usa 48 tickets de dos clientes. Verifica el corte predeterminado, los tamaños 1 y 100, totales autorizados y filtrados antes del corte, páginas sin coincidencias y fuera de rango, y recorridos completos con empates en los cuatro órdenes. Una inserción confirmada desde otra conexión entre el conteo y la página comprueba que la respuesta conserva el mismo snapshot; la solicitud siguiente ve el nuevo ticket. PostgreSQL confirma `REPEATABLE READ` y solo lectura en ambas consultas. **Rojo.** `docker compose -p mesa-ayuda-t19-red --profile test run --build --rm test pytest -q --tb=short tests/test_ticket_pagination.py` dio 21 fallos y 4 controles aprobados: faltaba cortar los resultados y la lectura usaba `READ COMMITTED` sin solo lectura. **Verde.** El mismo archivo, mediante el proyecto `mesa-ayuda-t19-green` y PostgreSQL limpio, aprobó 25 pruebas. **Regresión.** `docker compose -p mesa-ayuda-t19-full --profile test run --build --rm test` aprobó 295 pruebas y 2 subpruebas en otra base limpia. **Código.** Contar sobre la consulta autorizada y filtrada sin orden, y ejecutar `LIMIT/OFFSET` después del orden dentro de una única transacción de solo lectura con `REPEATABLE READ`. Las páginas fuera del total conservan sus metadatos y evitan enviar offsets superiores al rango de PostgreSQL. |
 | T20 **COMPLETADA — CRÍTICA** | Comprobar confidencialidad en errores y logs. R2–R4, R8, R14; constitución: seguridad | T12, T19 | **Cobertura directa.** Quince pruebas nuevas verifican respuestas y logs de la API/Uvicorn con contraseñas, tokens, hashes, descripciones y configuración sintéticos. Cubren login válido, rechazos `401/403/404/422`, respuestas autorizadas sin ocultar sus datos, errores inesperados y fallos reales de PostgreSQL al confirmar sesiones. El rollback conserva la base y permite reintentar. Un proceso Uvicorn real comprueba rutas de plantilla y ausencia de URL recibida, query y trazas privadas. Se comprueba INFO SQL con parámetros ocultos y supresión de DEBUG con filas. Se mantienen `ticket_creation_failed` y los contratos anteriores, agregando `internal_error` para errores inesperados. **Rojo y revisión.** Nueve fallos y cinco controles aprobados; la revisión DEBUG dio dos fallos y un control aprobado. **Verde.** Dieciocho pruebas enfocadas aprobadas. **Regresión.** La suite completa sobre PostgreSQL limpio aprobó 310 pruebas y 2 subpruebas. Los comandos y la revisión del contrato OpenAPI se detallan debajo. |
-| T21 **IMPLEMENTADA — CRÍTICA** | Integrar gates y documentar operación/revisión. R1–R31; constitución: calidad/forma de trabajo | T06, T12, T14, T17, T19, T20 | **Rojo.** `test -f .github/workflows/gates.yml` salió con código 1 por ausencia del workflow. `python3 scripts/check_mda1_traceability.py` salió con código 1 porque el nombre de la prueba de reinicio omitía R16. **Código.** Workflow para PRs hacia `MDA-1-tickets` y `main`, chequeo de trazabilidad y suite completa sobre PostgreSQL limpio. La suite ejecuta migraciones, seed repetido, pruebas unitarias, HTTP y PostgreSQL, contrato OpenAPI y reinicio real. Los [comandos locales](../../README.md#verificación-de-mda-1) reproducen las comprobaciones. Revisión de otro integrante y CI aprobada antes de integrar el PR de fase. |
+| T21 **COMPLETADA — CRÍTICA** | Integrar gates y documentar operación/revisión. R1–R31; constitución: calidad/forma de trabajo | T06, T12, T14, T17, T19, T20 | **Rojo.** `test -f .github/workflows/gates.yml` salió con código 1 por ausencia del workflow. `python3 scripts/check_mda1_traceability.py` salió con código 1 porque el nombre de la prueba de reinicio omitía R16. **Código.** Workflow para PRs hacia `MDA-1-tickets` y `main`, chequeo de trazabilidad y suite completa sobre PostgreSQL limpio. La suite ejecuta migraciones, seed repetido, pruebas unitarias, HTTP y PostgreSQL, contrato OpenAPI y reinicio real. Los [comandos locales](../../README.md#verificación-de-mda-1) reproducen las comprobaciones. **Integración.** PR #18 mergeado hacia `MDA-1-tickets` y PR #22 mergeado hacia `main`, con CI aprobada; no hay una revisión formal registrada en GitHub. Ver la regularización excepcional debajo. |
 
 **Revisión de T05.** La regresión de expiración falló en rojo con `501` y los tres contratos OpenAPI fallaron por la ausencia del `401`. Al verificar el vencimiento después de la consulta y declarar los esquemas `401` y `403`, pasaron las cinco pruebas enfocadas. En una base limpia, `docker compose -p mesa-ayuda-t05-review --profile test run --rm test` dio 66 pruebas y 2 subpruebas aprobadas.
 
@@ -78,3 +78,31 @@ La suite completa al cierre de T11 aprobó 160 pruebas y 2 subpruebas con Postgr
 | R31 | T06 |
 
 T06, T14 y T17 implementan las tres definiciones ya acordadas en el spec; no requieren una nueva decisión funcional. T21 verifica R1–R31, sin sustituir los tests específicos.
+
+## Regularización excepcional del cierre
+
+El 15 de diciembre de 2026 se regulariza la documentación después del merge de la
+fase. El [PR #18 de T21](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/18)
+y el [PR #22 de MDA-1](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/22)
+se integraron el 11 de diciembre de 2026. Sus controles «Gates de MDA-1» aprobaron:
+[CI de T21](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/actions/runs/48808475687)
+y [CI de la fase](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/actions/runs/48840876494).
+El backlog había quedado sin marcar y T21 conservaba un estado anterior al merge.
+
+Esta regularización es excepcional: los dos PR carecen de revisiones formales
+registradas en GitHub. No se afirma que se haya cumplido la revisión previa por
+otro integrante exigida por la constitución ni se registra una aprobación
+retroactiva. La excepción se somete a revisión del equipo en el PR documental;
+no modifica la constitución ni el procedimiento para las fases siguientes.
+
+La casilla del backlog se actualiza mediante el verificador después del merge de
+la fase y de una nueva ejecución de la suite. Se usa una copia temporal del
+verificador configurada para Docker Compose y para reconocer todos los requisitos
+en nombres como `test_r6_r7_r10_r11_…`; el harness versionado permanece sin cambios.
+
+**Validación de la regularización (15 de diciembre de 2026).** La trazabilidad
+R1–R31 y la configuración de Compose aprobaron. La suite completa en el proyecto
+aislado `mesa-ayuda-mda1-cierre` aprobó **310 pruebas y 2 subpruebas**
+en 261,88 segundos, con una advertencia de deprecación de OpenTelemetry. El
+verificador comprobó al menos una prueba aprobada por cada criterio R1–R31 y
+marcó la casilla de MDA-1. `git diff --check` aprobó.

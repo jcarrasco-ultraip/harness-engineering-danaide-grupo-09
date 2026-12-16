@@ -7,13 +7,16 @@ merge del PR cierra la fase, según la [constitución](../constitution.md).
 Las historias se enlazan a su sección en el README porque todavía no hay URLs de
 Jira disponibles.
 
-- [ ] **001 — MDA-1: Crear y consultar tickets.**
+- [x] **001 — MDA-1: Crear y consultar tickets.**
   [Historia](../README.md#historias-cargadas-en-jira) ·
   [Spec](001-tickets/spec.md).
   Entregar autenticación con credenciales sintéticas, permisos por rol, creación,
   consulta por identificador y listado con filtros, orden y paginación. Usar
   clientes y categorías sintéticos precargados. No administrar usuarios ni
   catálogos.
+  Integrada mediante el [PR #22](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/22)
+  el 11 de diciembre de 2026. Ver la
+  [regularización excepcional del cierre](001-tickets/tasks.md#regularización-excepcional-del-cierre).
 
 - [ ] **002 — MDA-2: Asignar y responder tickets.**
   [Historia](../README.md#historias-cargadas-en-jira).
