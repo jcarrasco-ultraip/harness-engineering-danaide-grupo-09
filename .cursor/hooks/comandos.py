@@ -132,7 +132,14 @@ def destino_push(argumentos, rama, cwd, cambia_config):
         implicitos |= not separador and not opciones.delete
         if not destino or any(caracter in destino for caracter in "*$`") or (separador and destino == "HEAD"):
             return DESTINO_INCIERTO
-        destinos.append(destino.removeprefix("refs/heads/"))
+        if destino.startswith("refs/heads/"):
+            destino = destino.removeprefix("refs/heads/")
+        elif separador or opciones.delete:
+            # Reconocer la abreviatura sin convertir un destino literal en HEAD.
+            rama_destino = destino.removeprefix("heads/")
+            if rama_destino in RAMAS_PROTEGIDAS:
+                destino = rama_destino
+        destinos.append(destino)
 
     if usa_rama_actual or "HEAD" in destinos:
         if rama is None:
