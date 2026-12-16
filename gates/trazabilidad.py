@@ -7,8 +7,10 @@ Busca en tests/mda_<n>/ según la clave MDA-<n>; para MDA-1 incluye los archivos
 Si falta alguno, sale con 1: la casilla dice «terminado» y los tests no.
 Las fases sin tachar no frenan: se informa su cobertura como aviso.
 
-CI verifica los nombres de los tests. La revisión del PR comprueba que cada test cubra su criterio.
+CI inspecciona los nombres de funciones de módulo y métodos de clases Test*.
+La suite comprueba qué pruebas se ejecutan. La revisión comprueba qué cubre cada una.
 """
+import ast
 import os
 import re
 import sys
@@ -21,7 +23,7 @@ FASE = re.compile(r"^\s*[-*]\s+\[(?P<marca>[ xX])\]\s+(?P<resto>.*)$", re.M)
 CLAVE = re.compile(r"MDA-\d+", re.I)
 LINK_SPEC = re.compile(r"\]\(([^)]*spec\.md)\)")
 CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
-TEST_POR_NOMBRE = re.compile(r"^\s*(?:async\s+)?def\s+test((?:_r\d+)+)(?:_|\()", re.M | re.I)
+TEST_POR_NOMBRE = re.compile(r"test((?:_[rR]\d+)+)(?:_|$)")
 
 
 def anotar(nivel, mensaje):
@@ -54,6 +56,15 @@ def spec_de(clave, link):
     return None
 
 
+def definiciones_de_tests(archivo):
+    modulo = ast.parse(archivo.read_bytes(), filename=str(archivo))
+    for nodo in modulo.body:
+        if isinstance(nodo, ast.ClassDef) and nodo.name.startswith("Test"):
+            yield from nodo.body
+        else:
+            yield nodo
+
+
 def tests_por_criterio(clave):
     numero_mda = clave.removeprefix("MDA-")
     archivos = list((TESTS / f"mda_{numero_mda}").rglob("test_*.py"))
@@ -62,9 +73,11 @@ def tests_por_criterio(clave):
 
     cubiertos = set()
     for archivo in archivos:
-        texto = archivo.read_text(encoding="utf-8", errors="ignore")
-        for prefijo in TEST_POR_NOMBRE.findall(texto):
-            cubiertos.update(int(n) for n in re.findall(r"_r(\d+)", prefijo, re.I))
+        for nodo in definiciones_de_tests(archivo):
+            if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                prefijo = TEST_POR_NOMBRE.match(nodo.name)
+                if prefijo:
+                    cubiertos.update(int(n) for n in re.findall(r"\d+", prefijo[1]))
     return cubiertos
 
 

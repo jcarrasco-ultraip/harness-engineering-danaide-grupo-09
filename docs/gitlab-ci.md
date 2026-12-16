@@ -56,7 +56,7 @@ secretos:
   variables:
     GIT_DEPTH: 0               # toda la historia
   script:
-    - gitleaks git . --redact --no-banner -v
+    - gitleaks git . --log-opts="--full-history --all --diff-filter=tuxdb --diff-merges=first-parent" --redact --no-banner -v
 
 tests-y-lint:
   stage: verificar

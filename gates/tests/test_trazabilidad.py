@@ -86,6 +86,19 @@ def test_reconoce_requisitos_de_varios_digitos(repo):
     assert trazabilidad.tests_por_criterio("MDA-1") == {7, 10, 11}
 
 
+def test_solo_cuenta_definiciones_en_ambitos_de_test(repo, capsys):
+    backlog(repo, "x")
+    (repo / "tests/test_tickets.py").write_text(
+        'def auxiliar():\n    def test_r1_anidado():\n        pass\n'
+        'class Datos:\n    def test_r1_metodo():\n        pass\n'
+        'class TestTickets:\n    def test_r2_otra(self):\n        pass\n',
+        encoding="utf-8",
+    )
+
+    assert trazabilidad.main() == 1
+    assert "le faltan tests: R1." in capsys.readouterr().out
+
+
 def test_requisitos_combinados_no_ocultan_un_requisito_faltante(repo, capsys):
     backlog(repo, "x")
     (repo / "tests/test_tickets.py").write_text(

@@ -12,8 +12,8 @@ import re
 import sys
 from pathlib import PurePosixPath
 
+ENV_SENSIBLE = re.compile(r"(?<![\w.-])\.env(?!\.example(?![\w.-]))(?:\.[\w.-]*)?(?![\w.-])", re.I)
 PROHIBIDOS = [
-    (re.compile(r"(?:^|/)\.env(?:\.(?!example$)[\w.-]+)?$"), "un .env con secretos"),
     (re.compile(r"\.(?:pem|key|p12|pfx)$", re.I), "una clave o un certificado"),
     (re.compile(r"(?:^|/)secrets?/"), "la carpeta de secretos"),
     (re.compile(r"(?:^|/)(?:\.npmrc|\.pypirc|\.netrc|mcp\.json)$"), "credenciales de una herramienta"),
@@ -30,9 +30,11 @@ def responder(permiso, usuario=""):
 
 def decidir(ruta):
     """Devuelve (permiso, motivo). Separada de main para poder testearla."""
-    normalizada = PurePosixPath(ruta.replace("\\", "/")).as_posix()
+    archivo = PurePosixPath(ruta.replace("\\", "/"))
+    if ENV_SENSIBLE.fullmatch(archivo.name):
+        return "deny", "un .env con secretos"
     for patron, motivo in PROHIBIDOS:
-        if patron.search(normalizada):
+        if patron.search(archivo.as_posix()):
             return "deny", motivo
     return "allow", ""
 

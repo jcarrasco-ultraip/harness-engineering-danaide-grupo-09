@@ -2,23 +2,26 @@
 
 - Nunca (deny): push a main, push forzado, saltear los hooks de git (--no-verify), borrados
   recursivos forzados, ejecutar un script bajado de internet y leer archivos .env.
-- Con OK (ask): cualquier otro git push. Cursor le pregunta a la persona antes de correrlo.
+- Con OK (ask): git push con destino verificable fuera de main. Cursor pide confirmación.
 - Solo (allow): el resto.
 
 Recibe el evento como JSON por stdin ({"command": ..., "cwd": ...}) y responde JSON por stdout.
 Va con failClosed: true en hooks.json: si este script se rompe, Cursor frena el comando en lugar de
 dejarlo pasar. Por eso, ante un error propio, responde deny y lo explica.
 """
+import argparse
+from itertools import groupby
 import json
+import os
+from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
+from contexto import ENV_SENSIBLE
+
 NUNCA = [
-    (re.compile(r"\bgit\s+push\b[^\n;&|]*\s(?:\S+:)?(?:refs/heads/)?(?:main|master)\b"),
-     "push directo a main: el cambio entra por PR, revisado por otra persona"),
-    (re.compile(r"\bgit\s+push\b[^\n;&|]*\s(?:--force(?:-with-lease)?\b|-f\b)"),
-     "push forzado: reescribe la historia compartida"),
     (re.compile(r"--no-verify\b"),
      "--no-verify saltea los hooks de git del equipo"),
     (re.compile(r"\brm\s+-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)\b|\bRemove-Item\b[^\n;]*-Recurse[^\n;]*-Force", re.I),
@@ -26,10 +29,13 @@ NUNCA = [
     (re.compile(r"\b(?:curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b[^\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b"
                 r"|\b(?:curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b[^\n]*\|\s*(?:iex|Invoke-Expression|python3?)\b", re.I),
      "ejecutar un script bajado de internet sin revisarlo"),
-    (re.compile(r"(?<![\w.-])\.env(?:\.(?!example\b)[\w-]+)?(?![\w.-])"),
+    (ENV_SENSIBLE,
      "leer o tocar un .env: los secretos no entran al contexto del agente"),
 ]
-CON_OK = re.compile(r"\bgit\s+push\b")
+GIT = re.compile(r"(?:^|[/\\])git(?:\.exe)?$", re.I)
+SEPARADORES = frozenset(";&|()\n")
+RAMAS_PROTEGIDAS = {"main", "master"}
+DESTINO_INCIERTO = "push sin destino verificable: indicá el remoto y un refspec de rama concreto"
 
 
 def responder(permiso, usuario="", agente=""):
@@ -43,19 +49,139 @@ def responder(permiso, usuario="", agente=""):
 
 
 def rama_actual(cwd):
-    resultado = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True,
-                               text=True, cwd=cwd or None)
+    resultado = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+                               capture_output=True, text=True, cwd=cwd, timeout=2)
     return resultado.stdout.strip()
 
 
-def decidir(comando, rama=""):
+def invocaciones_push(comando, cwd):
+    lexer = shlex.shlex(comando, posix=True, punctuation_chars=";&|()\n")
+    lexer.whitespace_split = True
+    lexer.whitespace = " \t\r"
+    if os.name == "nt":
+        lexer.escape = ""
+    for separador, tokens in groupby(lexer, key=lambda token: bool(token) and set(token) <= SEPARADORES):
+        if separador:
+            continue
+        segmento = list(tokens)
+        for indice, token in enumerate(segmento):
+            if not GIT.search(token):
+                continue
+            argumentos = iter(segmento[indice + 1:])
+            directorio = Path(cwd or ".")
+            cambia_config = False
+            for argumento in argumentos:
+                if argumento == "push":
+                    yield list(argumentos), directorio, cambia_config
+                    break
+                if argumento == "-C":
+                    directorio /= next(argumentos, "")
+                elif argumento.startswith("-C"):
+                    directorio /= argumento[2:]
+                elif argumento.startswith("-"):
+                    cambia_config = True
+                    if argumento in {"-c", "--config-env", "--git-dir", "--work-tree", "--namespace"}:
+                        next(argumentos, None)
+                else:
+                    break
+            break
+
+
+class OpcionesPush(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
+def destino_push(argumentos, rama, cwd, cambia_config):
+    parser = OpcionesPush(add_help=False, allow_abbrev=False)
+    parser.add_argument("-f", "--force", "--force-with-lease", dest="forzado", action="store_true")
+    parser.add_argument("--all", "--branches", "--mirror", "--prune", dest="varias_ramas", action="store_true")
+    parser.add_argument("--tags", action="store_true")
+    parser.add_argument("--repo")
+    parser.add_argument("-o", "--push-option", "--receive-pack", "--exec", action="append")
+    parser.add_argument(
+        "--porcelain", "--follow-tags", "--atomic", "--no-atomic", "--progress", "--no-progress",
+        "--force-if-includes", "--no-force-if-includes", "--signed", "--no-signed", "--verify",
+        "--thin", "--no-thin", "-u", "--set-upstream", "-n", "--dry-run", "-v", "--verbose",
+        "-q", "--quiet", "-4", "--ipv4", "-6", "--ipv6", action="store_true",
+    )
+    parser.add_argument("-d", "--delete", action="store_true")
+    parser.add_argument("argumentos", nargs="*")
+    if any(arg.startswith("--force-with-lease=") for arg in argumentos):
+        return "push forzado: reescribe la historia compartida"
+    try:
+        opciones = parser.parse_intermixed_args(argumentos)
+    except ValueError:
+        return DESTINO_INCIERTO
+    remoto, *refspecs = opciones.argumentos or [opciones.repo]
+    if opciones.forzado or any(ref.startswith("+") for ref in refspecs):
+        return "push forzado: reescribe la historia compartida"
+    if opciones.varias_ramas:
+        return DESTINO_INCIERTO
+
+    # Sin destino explícito, Git puede aplicar la configuración local del remoto.
+    destinos = []
+    usa_rama_actual = not refspecs and not opciones.tags
+    implicitos = usa_rama_actual
+    refs = iter(refspecs)
+    for ref in refs:
+        if ref == "tag":
+            next(refs, None)
+            continue
+        _, separador, destino = ref.rpartition(":")
+        implicitos |= not separador and not opciones.delete
+        if not destino or any(caracter in destino for caracter in "*$`") or (separador and destino == "HEAD"):
+            return DESTINO_INCIERTO
+        destinos.append(destino.removeprefix("refs/heads/"))
+
+    if usa_rama_actual or "HEAD" in destinos:
+        if rama is None:
+            rama = rama_actual(cwd)
+        if not rama:
+            return DESTINO_INCIERTO
+        if usa_rama_actual:
+            destinos.append(rama)
+    if any((rama if destino == "HEAD" else destino) in RAMAS_PROTEGIDAS for destino in destinos):
+        return "push directo a main: el cambio entra por PR, revisado por otra persona"
+    if implicitos and (cambia_config or configuracion_push_ambigua(remoto, usa_rama_actual, cwd)):
+        return DESTINO_INCIERTO
+    return ""
+
+
+def configuracion_push_ambigua(remoto, sin_refspec, cwd):
+    resultado = subprocess.run(
+        ["git", "config", "--null", "--get-regexp", r"^(push\.default|remote\..*\.(push|mirror))$"],
+        capture_output=True, text=True, cwd=cwd, timeout=2,
+    )
+    if resultado.returncode not in (0, 1):
+        return True
+    for entrada in resultado.stdout.split("\0"):
+        clave, _, valor = entrada.partition("\n")
+        if clave == "push.default" and sin_refspec and valor not in {"simple", "current", "nothing"}:
+            return True
+        # Sin remoto en la línea de comandos, Git lo elige según la configuración.
+        if clave.startswith("remote.") and (not remoto or clave.rsplit(".", 1)[0] == f"remote.{remoto}"):
+            return True
+    return False
+
+
+def decidir(comando, rama=None, cwd=None):
     """Devuelve (permiso, motivo). Separada de main para poder testearla."""
     for patron, motivo in NUNCA:
         if patron.search(comando):
             return "deny", motivo
-    if CON_OK.search(comando):
-        if rama in ("main", "master") and not re.search(r"\bgit\s+push\s+\S+\s+\S+", comando):
-            return "deny", "push parado en main: el cambio entra por PR"
+    if "push" not in comando:
+        return "allow", ""
+    pide_ok = False
+    try:
+        for argumentos, directorio, cambia_config in invocaciones_push(comando, cwd):
+            motivo = destino_push(argumentos, rama, directorio, cambia_config)
+            if motivo:
+                return "deny", motivo
+            pide_ok = True
+    except ValueError:
+        return "deny", DESTINO_INCIERTO
+    if pide_ok:
         return "ask", "push: confirmalo antes de que salga del equipo"
     return "allow", ""
 
@@ -63,8 +189,7 @@ def decidir(comando, rama=""):
 def main():
     evento = json.loads(sys.stdin.read() or "{}")
     comando = evento.get("command", "")
-    rama = rama_actual(evento.get("cwd")) if CON_OK.search(comando) else ""
-    permiso, motivo = decidir(comando, rama)
+    permiso, motivo = decidir(comando, cwd=evento.get("cwd"))
     if permiso == "deny":
         responder("deny", f"Hook comandos: frenado ({motivo}).",
                   f"No corras este comando: {motivo}. Si hace falta, pedile a una persona del equipo que lo haga.")

@@ -47,6 +47,46 @@ def test_push_parado_en_main_frena():
     assert comandos.decidir("git push", "main")[0] == "deny"
 
 
+@pytest.mark.parametrize(("comando", "rama", "permiso"), [
+    ("git push --porcelain origin", "main", "deny"),
+    ("git push origin main-preview", "feature", "ask"),
+    ("git push origin 'HEAD:refs/heads/main'", "feature", "deny"),
+    ("git push --push-option 'name=main' origin HEAD:feature", "main", "ask"),
+    ("git push --push-option name=value origin", "main", "deny"),
+    ("git -C . push origin feature", "feature", "ask"),
+    ("git push origin feature '+other:other'", "feature", "deny"),
+    ("git status && git push --all origin", "feature", "deny"),
+    ("git push --verbose origin feature", "main", "ask"),
+    ("git push origin tag main", "main", "ask"),
+])
+def test_push_interpreta_opciones_y_destino(comando, rama, permiso):
+    assert comandos.decidir(comando, rama)[0] == permiso
+
+
+def test_push_por_stdin_verifica_checkout_y_mapeo_del_remoto(tmp_path):
+    repo = tmp_path / "otro repo"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    evento = {"command": 'git -C "otro repo" push --porcelain origin', "cwd": str(tmp_path)}
+    assert correr("comandos.py", evento)["permission"] == "deny"
+
+    subprocess.run(["git", "-C", str(repo), "config", "remote.origin.push", "feature:main"], check=True)
+    evento["command"] = 'git -C "otro repo" push origin feature'
+    assert correr("comandos.py", evento)["permission"] == "deny"
+    evento["command"] = 'git -C "otro repo" push origin feature:feature'
+    assert correr("comandos.py", evento)["permission"] == "ask"
+
+
+@pytest.mark.parametrize(("ruta", "permiso"), [
+    (".env.test.local", "deny"),
+    (".env.example.local", "deny"),
+    (r"C:\repo\.ENV.LOCAL", "deny"),
+    (".env.example", "allow"),
+])
+def test_terminal_y_lectura_aplican_la_misma_regla_env(ruta, permiso):
+    assert comandos.decidir(f'cat "{ruta}"')[0] == permiso
+    assert contexto.decidir(ruta)[0] == permiso
+
+
 @pytest.mark.parametrize("ruta", [
     "/repo/.env", "/repo/.env.local", r"C:\repo\.env.local", "/repo/secrets/token.txt", "/repo/certs/server.pem",
     "/home/u/.cursor/mcp.json",

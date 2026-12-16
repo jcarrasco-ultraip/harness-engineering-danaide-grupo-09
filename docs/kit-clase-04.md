@@ -8,7 +8,7 @@ Lo que ejercita criterio no viene hecho: el hook propio del grupo y el checklist
 | Workflow de gates | `.github/workflows/gates.yml` | En cada PR y en cada push a `main`: trazabilidad, eval, secretos, tests y lint |
 | Gate de trazabilidad | `gates/trazabilidad.py` | Una fase tachada en el backlog tiene un `test_r<n>_...` por criterio; si no, rojo |
 | Eval de los specs | `evals/eval_spec.py` | Rúbrica de 0 a 100: ids, forma EARS, tamaño, secciones, sin stack. Umbral arriba del archivo |
-| Hook `comandos` | `.cursor/hooks/comandos.py` | Terminal: nunca push a main, forzado, `--no-verify`, `rm -rf`, `curl \| sh` ni `.env`; con OK, cualquier push |
+| Hook `comandos` | `.cursor/hooks/comandos.py` | Terminal: bloquea push a main, destinos ambiguos, push forzado, `--no-verify`, `rm -rf`, `curl \| sh` y archivos `.env` sensibles; los demás push requieren confirmación |
 | Hook `contexto` | `.cursor/hooks/contexto.py` | Intenta bloquear lecturas sensibles que pasan por el evento de Grok Build |
 | Hook `spec_primero` | `.cursor/hooks/spec_primero.py` | El de la clase 3, sin cambios |
 | Hook propio `migraciones_inmutables` | `.cursor/hooks/migraciones_inmutables.py` | Bloquea escrituras y eliminaciones de migraciones presentes en `origin/main`; [alcance y pruebas](hook-migraciones-inmutables.md) |
@@ -23,7 +23,8 @@ Los hooks nuevos van con `failClosed: true`: si el script se rompe, Grok Build f
 no sustituyen los permisos ni el aislamiento del entorno y solo cubren los eventos que interceptan.
 
 El gate de trazabilidad busca los tests de cada historia `MDA-<n>` en `tests/mda_<n>/` y sus
-subcarpetas. Para MDA-1 también cuenta los archivos `test_*.py` directamente en `tests/`.
+subcarpetas. Para MDA-1 también lee los archivos `test_*.py` directamente en `tests/`.
+El chequeo estático cuenta las funciones de módulo y los métodos de clases `Test*`.
 En la revisión del PR, comprobar que cada test cubra su criterio. La eval comprueba señales de forma,
 no garantiza calidad. Gitleaks ayuda a detectar posibles secretos, pero no garantiza encontrarlos todos.
 Para bloquear el merge, exigir el check correspondiente en la configuración del repositorio.
