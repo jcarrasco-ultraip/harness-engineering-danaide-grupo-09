@@ -19,9 +19,14 @@ from pathlib import Path
 BACKLOG = Path("specs/backlog.md")
 TESTS = Path("tests")
 
-FASE = re.compile(r"^\s*[-*]\s+\[(?P<marca>[ xX])\]\s+(?P<resto>.*)$", re.M)
-CLAVE = re.compile(r"MDA-\d+", re.I)
-LINK_SPEC = re.compile(r"\]\(([^)]*spec\.md)\)")
+FASE = re.compile(
+    r"^[ \t]*[-*][ \t]+\[(?P<marca>[ xX])\][ \t]+(?P<titulo>.*)"
+    # Absorbe líneas en blanco sólo si después continúa el mismo ítem.
+    r"(?:\n(?:[ \t]*\n)*(?![ \t]*[-*][ \t]+\[[ xX]\])[ \t]+[^ \t\n].*)*",
+    re.M,
+)
+CLAVE = re.compile(r"(?<![\w-])MDA-\d+(?!\d)", re.I)
+LINK_SPEC = re.compile(r"\]\(([^)\n]*spec\.md)\)")
 CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
 TEST_POR_NOMBRE = re.compile(r"test((?:_[rR]\d+)+)(?:_|$)")
 
@@ -36,49 +41,63 @@ def anotar(nivel, mensaje):
 
 def fases(backlog):
     for m in FASE.finditer(backlog):
-        clave = CLAVE.search(m.group("resto"))
+        clave = CLAVE.search(m.group("titulo"))
         if clave:
-            link = LINK_SPEC.search(m.group("resto"))
-            yield clave.group(0).upper(), m.group("marca").lower() == "x", link.group(1) if link else None
+            enlaces = list(dict.fromkeys(LINK_SPEC.findall(m.group(0))))
+            yield clave.group(0).upper(), m.group("marca").lower() == "x", enlaces, m.start("marca")
 
 
-def spec_de(clave, link):
-    """El spec de la fase: el del link del backlog o el que nombra la clave en su encabezado."""
-    if link:
-        ruta = (BACKLOG.parent / link).resolve()
-        if ruta.exists():
+def spec_de(clave, enlaces):
+    """Usa el enlace del backlog o busca un único encabezado con la clave de fase."""
+    if len(enlaces) > 1:
+        raise ValueError(f"{clave} tiene más de un enlace a spec.md en el backlog")
+    if enlaces:
+        ruta = (BACKLOG.parent / enlaces[0]).resolve()
+        if ruta.is_file():
             return ruta
     propia = re.compile(rf"(?<![\w-]){clave}(?!\d)", re.I)
-    for spec in sorted(Path("specs").glob("*/spec.md")):
+    candidatos = []
+    for spec in BACKLOG.parent.glob("*/spec.md"):
         encabezado = spec.read_text(encoding="utf-8", errors="ignore").splitlines()[:5]
         if any(propia.search(linea) for linea in encabezado):
-            return spec
-    return None
+            candidatos.append(spec)
+    if len(candidatos) > 1:
+        raise ValueError(f"se esperaba un spec de {clave}; encontrados: {len(candidatos)}")
+    return next(iter(candidatos), None)
 
 
-def definiciones_de_tests(archivo):
+def archivos_de_tests(clave, carpeta=TESTS):
+    numero_mda = clave.removeprefix("MDA-")
+    yield from (carpeta / f"mda_{numero_mda}").rglob("test_*.py")
+    if clave == "MDA-1":
+        yield from carpeta.glob("test_*.py")
+
+
+def tests_definidos(archivo):
+    """Identifica cada test por su clase (si la tiene) y su nombre."""
     modulo = ast.parse(archivo.read_bytes(), filename=str(archivo))
+    tipos_funcion = (ast.FunctionDef, ast.AsyncFunctionDef)
     for nodo in modulo.body:
-        if isinstance(nodo, ast.ClassDef) and nodo.name.startswith("Test"):
-            yield from nodo.body
-        else:
-            yield nodo
+        if isinstance(nodo, tipos_funcion):
+            yield None, nodo.name
+        elif isinstance(nodo, ast.ClassDef) and nodo.name.startswith("Test"):
+            for metodo in nodo.body:
+                if isinstance(metodo, tipos_funcion):
+                    yield nodo.name, metodo.name
+
+
+def criterios_del_test(nombre):
+    prefijo = TEST_POR_NOMBRE.match(nombre)
+    return {int(n) for n in re.findall(r"\d+", prefijo[1])} if prefijo else set()
 
 
 def tests_por_criterio(clave):
-    numero_mda = clave.removeprefix("MDA-")
-    archivos = list((TESTS / f"mda_{numero_mda}").rglob("test_*.py"))
-    if clave == "MDA-1":
-        archivos.extend(TESTS.glob("test_*.py"))
-
-    cubiertos = set()
-    for archivo in archivos:
-        for nodo in definiciones_de_tests(archivo):
-            if isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                prefijo = TEST_POR_NOMBRE.match(nodo.name)
-                if prefijo:
-                    cubiertos.update(int(n) for n in re.findall(r"\d+", prefijo[1]))
-    return cubiertos
+    return {
+        criterio
+        for archivo in archivos_de_tests(clave)
+        for _, nombre in tests_definidos(archivo)
+        for criterio in criterios_del_test(nombre)
+    }
 
 
 def lista(numeros):
@@ -91,8 +110,13 @@ def main():
         return 0
     rama = os.environ.get("GITHUB_HEAD_REF", "")
     fallas = 0
-    for clave, tachada, link in fases(BACKLOG.read_text(encoding="utf-8", errors="ignore")):
-        spec = spec_de(clave, link)
+    for clave, tachada, enlaces, _ in fases(BACKLOG.read_text(encoding="utf-8", errors="ignore")):
+        try:
+            spec = spec_de(clave, enlaces)
+        except ValueError as exc:
+            anotar("error" if tachada else "notice", str(exc))
+            fallas += tachada
+            continue
         if spec is None:
             if tachada:
                 anotar("error", f"{clave} está tachada pero no tiene spec en specs/*/spec.md.")

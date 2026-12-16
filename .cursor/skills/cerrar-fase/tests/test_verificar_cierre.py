@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'verificar_cierre.py'
+GATE = SCRIPT.parents[3] / 'gates' / 'trazabilidad.py'
 
 
 class CierreTest(unittest.TestCase):
@@ -20,14 +21,23 @@ class CierreTest(unittest.TestCase):
         self.backlog = self.root / 'specs' / 'backlog.md'
         self.backlog.write_text('- [ ] [MDA-2](x) Ensayo\n', encoding='utf-8')
 
+    def escribir_tests(self, ruta, codigo):
+        archivo = self.root / 'tests' / ruta
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+        archivo.write_text(codigo, encoding='utf-8')
+
     def verificar(self, test_code, expected):
         if test_code is not None:
-            (self.root / 'tests').mkdir(exist_ok=True)
-            (self.root / 'tests' / 'test_demo.py').write_text(test_code, encoding='utf-8')
+            self.escribir_tests('mda_2/test_demo.py', test_code)
         result = subprocess.run([sys.executable, str(SCRIPT)], cwd=self.root, capture_output=True)
         self.assertEqual(result.returncode == 0, expected, result.stderr.decode(errors='replace'))
         self.assertEqual('[x]' in self.backlog.read_text(encoding='utf-8'), expected)
         return result.stderr.decode(errors='replace')
+
+    def verificar_gate(self, expected):
+        result = subprocess.run([sys.executable, str(GATE)], cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result.stdout
 
     def test_sin_tests(self):
         self.verificar(None, False)
@@ -38,11 +48,89 @@ class CierreTest(unittest.TestCase):
     def test_falla(self):
         self.verificar('def test_r1_ok(): assert True\ndef test_r2_error(): assert False\n', False)
 
+    def test_regresion_de_otra_fase_impide_cerrar(self):
+        self.escribir_tests('test_regresion.py', 'def test_regresion(): assert False\n')
+        salida = self.verificar('def test_r1_r2_ok(): pass\n', False)
+        self.assertIn('los tests fallaron', salida)
+
     def test_omitido(self):
         self.verificar('import pytest\ndef test_r1_ok(): assert True\n@pytest.mark.skip(reason="no")\ndef test_r2_skip(): pass\n', False)
 
     def test_aprobados(self):
         self.verificar('def test_r1_ok(): assert True\ndef test_r2_ok(): assert True\n', True)
+
+    def test_mda_1_no_acredita_mda_2(self):
+        self.escribir_tests('test_legacy.py', 'def test_r1_ok(): pass\ndef test_r2_ok(): pass\n')
+        self.escribir_tests('mda_1/test_primera_fase.py', 'def test_r1_r2_ok(): pass\n')
+        salida = self.verificar(None, False)
+        self.assertIn('sin test aprobado: R1, R2', salida)
+
+    def test_mda_1_admite_tests_directos(self):
+        subprocess.run(['git', 'symbolic-ref', 'HEAD', 'refs/heads/MDA-1-prueba'], cwd=self.root, check=True)
+        self.spec.write_text('# MDA-1\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
+        self.backlog.write_text('- [ ] [MDA-1](x) Ensayo\n', encoding='utf-8')
+        self.escribir_tests('test_legacy.py', 'def test_r1_r2_ok(): pass\n')
+        self.verificar(None, True)
+
+    def test_aprobado_homonimo_de_otra_fase_no_acredita_el_omitido(self):
+        (self.root / 'pytest.ini').write_text('[pytest]\naddopts = --import-mode=importlib\n', encoding='utf-8')
+        self.escribir_tests('test_demo.py', 'def test_r1_ok(): pass\n')
+        self.escribir_tests(
+            'mda_2/test_demo.py',
+            'import pytest\n@pytest.mark.skip(reason="no")\ndef test_r1_ok(): pass\n'
+            'def test_r2_ok(): pass\n',
+        )
+        salida = self.verificar(None, False)
+        self.assertIn('sin test aprobado: R1', salida)
+
+    def test_aprobado_homonimo_fuera_del_ambito_del_gate_no_acredita_el_omitido(self):
+        salida = self.verificar(
+            'import pytest\nimport unittest\n'
+            'class TestAsignacion:\n    @pytest.mark.skip(reason="no")\n    def test_r1_ok(self): pass\n'
+            'class CasoUnittest(unittest.TestCase):\n    def test_r1_ok(self): pass\n'
+            'def test_r2_ok(): pass\n',
+            False,
+        )
+        self.assertIn('sin test aprobado: R1', salida)
+
+    def test_aprobado_combinado_parametrizado_coincide_con_el_gate(self):
+        (self.root / 'pytest.ini').write_text(
+            '[pytest]\njunit_family = xunit2\naddopts = --junit-prefix=ci\n', encoding='utf-8',
+        )
+        self.escribir_tests(
+            'mda_2/integracion/test_demo.py',
+            'import pytest\nclass TestAsignacion:\n    @pytest.mark.parametrize("valor", [1, 2])\n'
+            '    def test_r1_r2(self, valor): assert valor > 0\n',
+        )
+        self.verificar(None, True)
+        self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_el_spec_enlazado_prevalece_sobre_otro_encabezado(self):
+        self.spec.write_text('# Asignación\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
+        alternativo = self.root / 'specs' / '003' / 'spec.md'
+        alternativo.parent.mkdir()
+        alternativo.write_text('# MDA-2\n- **R1.** Uno\n', encoding='utf-8')
+        for separador in (' ', '\n  [Historia](../README.md) ·\n  ', '\n\n  '):
+            with self.subTest(separador=separador):
+                casilla = f'- [ ] **002 — MDA-2: Asignar.**{separador}[Spec](002/spec.md)\n'
+                siguiente = '\n  - [ ] MDA-3 Otra fase\n    [Spec](003/spec.md)\n'
+                self.backlog.write_text(casilla + siguiente, encoding='utf-8')
+                self.assertIn('sin test aprobado: R2', self.verificar('def test_r1_ok(): pass\n', False))
+                self.verificar('def test_r1_r2_ok(): pass\n', True)
+                self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_sin_enlace_ambos_rechazan_specs_ambiguos(self):
+        alternativo = self.root / 'specs' / '003' / 'spec.md'
+        alternativo.parent.mkdir()
+        alternativo.write_text('# MDA-2\n- **R1.** Uno\n', encoding='utf-8')
+        self.assertIn('encontrados: 2', self.verificar('def test_r1_r2_ok(): pass\n', False))
+        self.backlog.write_text('- [x] MDA-2 Ensayo\n', encoding='utf-8')
+        self.assertIn('encontrados: 2', self.verificar_gate(1))
+
+    def test_enlace_roto_admite_un_unico_encabezado(self):
+        self.backlog.write_text('- [ ] MDA-2 Ensayo [Spec](inexistente/spec.md)\n', encoding='utf-8')
+        self.verificar('def test_r1_r2_ok(): pass\n', True)
+        self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
 
     def test_criterio_duplicado(self):
         self.spec.write_text('# MDA-2\n- **R1.** Uno\n- **R1.** Otro\n', encoding='utf-8')
@@ -67,8 +155,13 @@ class CierreTest(unittest.TestCase):
         self.assertIn('R1, R2', salida)
 
     def test_tests_que_no_corren_listan_criterios(self):
-        salida = self.verificar('import modulo_que_no_existe\ndef test_r1_ok(): assert True\n', False)
-        self.assertIn('con test por nombre: R1', salida)
+        with self.spec.open('a', encoding='utf-8') as spec:
+            spec.write('- **R3.** Tres\n')
+        self.escribir_tests('test_legacy.py', 'def test_r2_ok(): pass\n')
+        salida = self.verificar(
+            'import modulo_que_no_existe\ndef test_r1_r3_ok(): assert True\n', False,
+        )
+        self.assertIn('con test por nombre: R1, R3;', salida)
         self.assertIn('sin test: R2', salida)
 
 
