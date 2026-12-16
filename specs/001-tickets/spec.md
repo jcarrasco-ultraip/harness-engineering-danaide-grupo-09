@@ -4,7 +4,7 @@
 
 **Acuerdos aplicables:** [Constitución](../../constitution.md).
 
-**Fase:** primera casilla sin marcar del [backlog](../backlog.md).
+**Fase:** [MDA-1 — Crear y consultar tickets](../backlog.md).
 
 ## Contexto
 
