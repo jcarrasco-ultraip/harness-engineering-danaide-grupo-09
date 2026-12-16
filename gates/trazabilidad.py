@@ -3,12 +3,11 @@
 Uso: python gates/trazabilidad.py
 Lee specs/backlog.md. Para cada fase tachada ([x]) busca su spec y exige un test test_r<n>_... por
 cada criterio R<n>. También reconoce prefijos combinados como test_r7_r10_r11_....
+Busca en tests/mda_<n>/ según la clave MDA-<n>; para MDA-1 incluye los archivos directos de tests/.
 Si falta alguno, sale con 1: la casilla dice «terminado» y los tests no.
 Las fases sin tachar no frenan: se informa su cobertura como aviso.
 
-Es el mismo chequeo de nombres que hace cerrar-fase (verificar_cierre.py), corrido en el CI para
-todos y no solo cuando alguien se acuerda de llamar la skill. Vincula por nombre: que el test de
-verdad cubra el criterio lo sigue mirando una persona en el PR.
+CI verifica los nombres de los tests. La revisión del PR comprueba que cada test cubra su criterio.
 """
 import os
 import re
@@ -16,8 +15,7 @@ import sys
 from pathlib import Path
 
 BACKLOG = Path("specs/backlog.md")
-# Carpetas que no son del proyecto: el kit trae sus propios tests con nombres test_r<n>.
-EXCLUIR = (".cursor", ".git", "gates", "evals", ".venv", "venv", "node_modules")
+TESTS = Path("tests")
 
 FASE = re.compile(r"^\s*[-*]\s+\[(?P<marca>[ xX])\]\s+(?P<resto>.*)$", re.M)
 CLAVE = re.compile(r"MDA-\d+", re.I)
@@ -56,11 +54,14 @@ def spec_de(clave, link):
     return None
 
 
-def tests_por_criterio():
+def tests_por_criterio(clave):
+    numero_mda = clave.removeprefix("MDA-")
+    archivos = list((TESTS / f"mda_{numero_mda}").rglob("test_*.py"))
+    if clave == "MDA-1":
+        archivos.extend(TESTS.glob("test_*.py"))
+
     cubiertos = set()
-    for archivo in Path(".").rglob("test_*.py"):
-        if any(parte in EXCLUIR for parte in archivo.parts):
-            continue
+    for archivo in archivos:
         texto = archivo.read_text(encoding="utf-8", errors="ignore")
         for prefijo in TEST_POR_NOMBRE.findall(texto):
             cubiertos.update(int(n) for n in re.findall(r"_r(\d+)", prefijo, re.I))
@@ -75,7 +76,6 @@ def main():
     if not BACKLOG.exists():
         print("Sin specs/backlog.md todavía: nada que verificar.")
         return 0
-    cubiertos = tests_por_criterio()
     rama = os.environ.get("GITHUB_HEAD_REF", "")
     fallas = 0
     for clave, tachada, link in fases(BACKLOG.read_text(encoding="utf-8", errors="ignore")):
@@ -86,19 +86,17 @@ def main():
                 fallas += 1
             continue
         criterios = {int(n) for n in CRITERIO.findall(spec.read_text(encoding="utf-8", errors="ignore"))}
-        faltan = criterios - cubiertos
+        faltan = criterios - tests_por_criterio(clave)
         if tachada and faltan:
             anotar("error", f"{clave} está tachada y le faltan tests: {lista(faltan)}.")
             fallas += 1
         elif tachada:
             print(f"{clave}: tachada, {len(criterios)} criterios con test.")
         elif criterios and not faltan and clave.lower() in rama.lower():
-            anotar("warning", f"{clave}: todos los criterios tienen test y la casilla sigue sin tachar. "
-                              "Si este PR cierra la fase, se tacha en el mismo PR.")
+            anotar("warning", f"{clave}: todos los criterios tienen test. "
+                              "Marcá la casilla después del merge del PR de fase.")
         elif criterios:
             anotar("notice", f"{clave} (sin tachar): con test {lista(criterios - faltan)}; sin test {lista(faltan)}.")
-    # Los tests se vinculan por número de criterio, no por fase: con varias fases, un test_r3 de una
-    # cubre el R3 de otra. Alcanza para un gate de nombres; la revisión del PR mira el resto.
     return 1 if fallas else 0
 
 

@@ -22,8 +22,9 @@ Los hooks nuevos van con `failClosed: true`: si el script se rompe, Grok Build f
 `spec_primero` sigue fallando abierto: es un freno de equipo, no un control de seguridad. Los hooks
 no sustituyen los permisos ni el aislamiento del entorno y solo cubren los eventos que interceptan.
 
-El gate de trazabilidad vincula por número, no por fase: un `test_r3` de MDA-1 puede contar para
-MDA-2. Revisar fase, requisito y contenido de cada test en el PR. La eval comprueba señales de forma,
+El gate de trazabilidad busca los tests de cada historia `MDA-<n>` en `tests/mda_<n>/` y sus
+subcarpetas. Para MDA-1 también cuenta los archivos `test_*.py` directamente en `tests/`.
+En la revisión del PR, comprobar que cada test cubra su criterio. La eval comprueba señales de forma,
 no garantiza calidad. Gitleaks ayuda a detectar posibles secretos, pero no garantiza encontrarlos todos.
 Para bloquear el merge, exigir el check correspondiente en la configuración del repositorio.
 
@@ -52,10 +53,10 @@ Después:
 3. Sumar `.env` al `.gitignore` del grupo.
 4. Abrir el PR de `gates` al `main` del fork y leer qué da rojo. Un rojo es un hallazgo.
 
-## Probar los hooks y la eval en la máquina
+## Probar el harness en la máquina
 
 ```bash
-python -m pytest -q evals/tests gates/tests .cursor/hooks/tests
+python -m pytest -q .cursor/skills/cerrar-fase/tests .cursor/hooks/tests gates/tests evals/tests
 python evals/eval_spec.py
 python gates/trazabilidad.py
 ```

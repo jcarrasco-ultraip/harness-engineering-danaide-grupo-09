@@ -44,6 +44,30 @@ def test_fase_tachada_con_todos_los_tests_pasa(repo):
     assert trazabilidad.main() == 0
 
 
+@pytest.mark.parametrize("directorio_mda_1", ["tests", "tests/mda_1"])
+def test_los_criterios_se_cubren_por_fase(repo, capsys, directorio_mda_1):
+    (repo / "specs/002-asignaciones").mkdir()
+    (repo / "specs/002-asignaciones/spec.md").write_text(
+        "# MDA-2 — Asignaciones\n\n- **R1.** When x, the system shall y.\n", encoding="utf-8")
+    (repo / "specs/backlog.md").write_text(
+        "- [x] MDA-1 [spec](001-tickets/spec.md)\n"
+        "- [x] MDA-2 [spec](002-asignaciones/spec.md)\n", encoding="utf-8")
+    tests_mda_1 = repo / directorio_mda_1
+    tests_mda_1.mkdir(exist_ok=True)
+    (tests_mda_1 / "test_tickets.py").write_text(
+        "def test_r1_r2_crea():\n    pass\n", encoding="utf-8")
+
+    assert trazabilidad.main() == 1
+    salida = capsys.readouterr().out
+    assert "MDA-1: tachada, 2 criterios con test." in salida
+    assert "MDA-2 está tachada y le faltan tests: R1." in salida
+
+    tests_mda_2 = repo / "tests/mda_2/integracion"
+    tests_mda_2.mkdir(parents=True)
+    (tests_mda_2 / "test_asignaciones.py").write_text("def test_r1_asigna():\n    pass\n", encoding="utf-8")
+    assert trazabilidad.main() == 0
+
+
 @pytest.mark.parametrize("definicion", [
     "def test_r1_r2_crea():",
     "async def test_r2_r1_consulta():",
@@ -59,7 +83,7 @@ def test_fase_tachada_con_requisitos_combinados_pasa(repo, definicion):
 def test_reconoce_requisitos_de_varios_digitos(repo):
     (repo / "tests/test_tickets.py").write_text(
         "def test_r7_r10_r11_crea_ticket():\n    pass\n", encoding="utf-8")
-    assert trazabilidad.tests_por_criterio() == {7, 10, 11}
+    assert trazabilidad.tests_por_criterio("MDA-1") == {7, 10, 11}
 
 
 def test_requisitos_combinados_no_ocultan_un_requisito_faltante(repo, capsys):
@@ -73,7 +97,7 @@ def test_requisitos_combinados_no_ocultan_un_requisito_faltante(repo, capsys):
 def test_no_cuenta_numeros_ni_requisitos_fuera_del_prefijo(repo):
     (repo / "tests/test_tickets.py").write_text(
         "def test_r1_crea_20_tickets_r2():\n    pass\n", encoding="utf-8")
-    assert trazabilidad.tests_por_criterio() == {1}
+    assert trazabilidad.tests_por_criterio("MDA-1") == {1}
 
 
 def test_fase_sin_tachar_solo_avisa(repo, capsys):
@@ -88,7 +112,7 @@ def test_avisa_si_falta_tachar_en_la_rama_de_la_fase(repo, capsys, monkeypatch):
     (repo / "tests/test_tickets.py").write_text(
         "def test_r1_crea():\n    pass\n\ndef test_r2_otra():\n    pass\n", encoding="utf-8")
     assert trazabilidad.main() == 0
-    assert "sigue sin tachar" in capsys.readouterr().out
+    assert "Marcá la casilla después del merge del PR de fase." in capsys.readouterr().out
 
 
 def test_spec_por_encabezado_sin_link(repo):

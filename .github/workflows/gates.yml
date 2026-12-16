@@ -42,8 +42,10 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/harness-tests"
           "$RUNNER_TEMP/harness-tests/bin/python" -m pip install pytest==9.2.0
-      - name: Verificar el cierre de fases
-        run: '"$RUNNER_TEMP/harness-tests/bin/python" -m pytest -q .cursor/skills/cerrar-fase/tests'
+      - name: Probar cierre de fases, hooks, gates y evals
+        run: >-
+          "$RUNNER_TEMP/harness-tests/bin/python" -m pytest -q
+          .cursor/skills/cerrar-fase/tests .cursor/hooks/tests gates/tests evals/tests
 
   trazabilidad:
     name: Trazabilidad (fase tachada = test por criterio)

@@ -48,14 +48,16 @@ def test_push_parado_en_main_frena():
 
 
 @pytest.mark.parametrize("ruta", [
-    "/repo/.env", "C:\\repo\\.env.local", "/repo/secrets/token.txt", "/repo/certs/server.pem",
+    "/repo/.env", "/repo/.env.local", r"C:\repo\.env.local", "/repo/secrets/token.txt", "/repo/certs/server.pem",
     "/home/u/.cursor/mcp.json",
 ])
 def test_lecturas_prohibidas(ruta):
     assert contexto.decidir(ruta)[0] == "deny"
 
 
-@pytest.mark.parametrize("ruta", ["/repo/.env.example", "/repo/specs/001-tickets/spec.md", "/repo/app/env.py"])
+@pytest.mark.parametrize("ruta", [
+    "/repo/.env.example", r"C:\repo\.env.example", "/repo/specs/001-tickets/spec.md", "/repo/app/env.py",
+])
 def test_lecturas_permitidas(ruta):
     assert contexto.decidir(ruta)[0] == "allow"
 
