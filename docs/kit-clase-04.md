@@ -14,7 +14,7 @@ Lo que ejercita criterio no viene hecho: el hook propio del grupo y el checklist
 | Hook propio `migraciones_inmutables` | `.cursor/hooks/migraciones_inmutables.py` | Bloquea escrituras y eliminaciones de migraciones presentes en `origin/main`; [alcance y pruebas](hook-migraciones-inmutables.md) |
 | Ignore de Grok Build | `.cursorignore` | Excluye archivos según patrones configurados |
 | GitLab | `docs/gitlab-ci.md` | Los mismos gates en `.gitlab-ci.yml` y dónde corre cada uno en Gitflow |
-| Checklist | `docs/checklist-harness-seguro.md` | La plantilla del TFI, vacía |
+| Checklist | `docs/checklist-harness-seguro.md` | Los controles del grupo y sus referencias para el TFI |
 
 `.cursor/hooks.json` incluye los tres hooks del kit y el hook propio de migraciones. La copia del kit reemplaza las rutas coincidentes: revisen
 el diff completo y recombinen los archivos y hooks propios, verificando que existan sus scripts.
