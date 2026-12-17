@@ -55,6 +55,13 @@ def test_push_parado_en_main_frena(tmp_path):
     ("git push origin 'HEAD:refs/heads/main'", "feature", "deny"),
     ("git push origin 'HEAD:heads/main'", "feature", "deny"),
     ("git push origin 'HEAD:heads/master'", "feature", "deny"),
+    ("git push origin heads/main", "feature", "deny"),
+    ("git push origin heads/master", "feature", "deny"),
+    ("git push origin heads/feature", "feature", "ask"),
+    ("git push origin refs/tags/main", "feature", "ask"),
+    ("git push origin @", "main", "deny"),
+    ("git push origin @", "feature", "ask"),
+    ("git push origin @:refs/heads/feature", "main", "ask"),
     ("git push origin 'HEAD:heads/feature'", "feature", "ask"),
     ("git push origin 'HEAD:heads/HEAD'", "main", "ask"),
     ("git push --push-option 'name=main' origin HEAD:feature", "main", "ask"),
@@ -104,6 +111,51 @@ def test_push_compuesto_por_stdin_verifica_el_directorio_efectivo(tmp_path, coma
 
     evento = {"command": comando.format(trabajo=trabajo), "cwd": str(trabajo)}
     assert correr("comandos.py", evento)["permission"] == permiso
+
+
+@pytest.mark.parametrize(("comando", "permiso"), [
+    ("git switch main && git push --dry-run origin", "deny"),
+    ("git -C . checkout main && git push origin HEAD", "deny"),
+    ("git checkout --detach main && git push origin HEAD", "deny"),
+    ("git switch main && git push origin @", "deny"),
+    ("git checkout -- README.md && git push origin", "ask"),
+    ('git -C . checkout -- "un archivo.md" && git push origin', "ask"),
+    ('git switch main && git -C "{repo}" push --dry-run origin', "deny"),
+    ("git branch -m main && git push --dry-run origin", "deny"),
+    ("git branch -M main && git push origin HEAD", "deny"),
+    ("git branch --move main && git push --dry-run origin", "deny"),
+    ("git switch main && git push origin HEAD:refs/heads/feature", "ask"),
+    ("git switch main && git push origin feature", "ask"),
+    ("git branch --show-current && git push origin", "ask"),
+])
+def test_push_compuesto_por_stdin_considera_el_cambio_de_rama(tmp_path, comando, permiso):
+    subprocess.run(["git", "init", "-q", "-b", "feature", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "push.default", "current"], check=True)
+    evento = {"command": comando.format(repo=tmp_path), "cwd": str(tmp_path)}
+    assert correr("comandos.py", evento)["permission"] == permiso
+
+
+@pytest.mark.parametrize(("comando", "permiso"), [
+    ("pwsh -NoProfile -Command 'git status; git push origin HEAD:refs/heads/feature'", "ask"),
+    ("pwsh -NoProfile -Command 'git status; git push origin HEAD:refs/heads/main'", "deny"),
+    ("pwsh -NoProfile -Command 'git switch main; git push --dry-run origin'", "deny"),
+    ("pwsh -NoProfile -Command 'echo ''revisión''; git push origin HEAD:feature'", "ask"),
+    ("pwsh -NoProfile -Command 'git status; Write-Output push'", "allow"),
+    ("pwsh -NoProfile -Command 'Invoke-Expression ''git push --dry-run origin HEAD:feature'''", "deny"),
+    ('pwsh -NoProfile -Command "git push origin $destino"', "deny"),
+    ("pwsh -NoProfile -Command 'git status'", "allow"),
+])
+def test_push_por_stdin_aplica_la_politica_dentro_de_powershell(tmp_path, comando, permiso):
+    subprocess.run(["git", "init", "-q", "-b", "feature", str(tmp_path)], check=True)
+    evento = {"command": comando, "cwd": str(tmp_path)}
+    assert correr("comandos.py", evento)["permission"] == permiso
+
+
+def test_push_por_stdin_powershell_opaco_pide_un_comando_separado(tmp_path):
+    evento = {"command": 'pwsh -Command "git push origin HEAD:feature"', "cwd": str(tmp_path)}
+    salida = correr("comandos.py", evento)
+    assert salida["permission"] == "deny"
+    assert "ejecutá el push como un comando separado" in salida["user_message"]
 
 
 @pytest.mark.parametrize(("comando", "permiso"), [

@@ -44,6 +44,21 @@ def test_fase_tachada_con_todos_los_tests_pasa(repo):
     assert trazabilidad.main() == 0
 
 
+@pytest.mark.parametrize(("criterios", "problema"), [
+    ("", "no hay criterios R<n>"),
+    ("- **R1.** Crear\n- **R1.** Avisar\n", "identificadores de criterio repetidos: R1"),
+    ("- **R1.** Crear\n- **R01.** Avisar\n", "identificadores de criterio repetidos: R1"),
+])
+def test_gate_criterios_invalidos_solo_frenan_fase_tachada(repo, capsys, criterios, problema):
+    (repo / "specs/001-tickets/spec.md").write_text(f"# MDA-1\n\n{criterios}", encoding="utf-8")
+    (repo / "tests/test_tickets.py").write_text("def test_r1_crea():\n    pass\n", encoding="utf-8")
+
+    for marca, codigo, nivel in (("x", 1, "error"), (" ", 0, "notice")):
+        backlog(repo, marca)
+        assert trazabilidad.main() == codigo
+        assert f"[{nivel}] MDA-1: {problema}" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("directorio_mda_1", ["tests", "tests/mda_1"])
 def test_los_criterios_se_cubren_por_fase(repo, capsys, directorio_mda_1):
     (repo / "specs/002-asignaciones").mkdir()

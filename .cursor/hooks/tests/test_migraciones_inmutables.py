@@ -128,11 +128,36 @@ def test_falla_cerrado_sin_origin_main(repo):
     assert correr(repo, json.dumps(evento("README.md")))["permission"] == "allow"
 
 
+@pytest.mark.parametrize("ref_local", [
+    "refs/heads/origin/main",
+    "refs/tags/origin/main",
+    "refs/tags/refs/remotes/origin/main",
+])
+@pytest.mark.parametrize("seguimiento_remoto", [True, False])
+def test_consulta_la_ref_remota_aunque_haya_un_nombre_local_homonimo(repo, ref_local, seguimiento_remoto):
+    arbol_vacio = subprocess.run(
+        ["git", "mktree"], cwd=repo, input="", capture_output=True, check=True, text=True,
+    ).stdout.strip()
+    commit_local = subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+         "commit-tree", arbol_vacio, "-m", "Referencia local sintética"],
+        cwd=repo, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+    subprocess.run(["git", "update-ref", ref_local, commit_local], cwd=repo, check=True)
+    if not seguimiento_remoto:
+        subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/main"], cwd=repo, check=True)
+
+    salida = correr(repo, json.dumps(evento(PROTEGIDA)))
+    assert salida["permission"] == "deny"
+    assert ("creá una nueva migración" in salida["user_message"]) == seguimiento_remoto
+    assert correr(repo, json.dumps(evento(NUEVA)))["permission"] == ("allow" if seguimiento_remoto else "deny")
+
+
 def test_falla_cerrado_fuera_de_un_repositorio(tmp_path):
     assert correr(tmp_path, json.dumps(evento(NUEVA)))["permission"] == "deny"
 
 
-@pytest.mark.parametrize("paso", ["rev-parse", "ls-tree"])
+@pytest.mark.parametrize("paso", ["show-ref", "rev-parse", "ls-tree"])
 @pytest.mark.parametrize("error", [OSError("Git no disponible"), subprocess.TimeoutExpired("git", 2),
                                    subprocess.CalledProcessError(128, "git")])
 def test_falla_cerrado_ante_error_de_git(repo, monkeypatch, capsys, paso, error):

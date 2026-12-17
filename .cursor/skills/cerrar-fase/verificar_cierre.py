@@ -17,8 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'gates'))
 from trazabilidad import (  # noqa: E402
     BACKLOG,
     CLAVE,
-    CRITERIO,
     archivos_de_tests,
+    criterios_del_spec,
     criterios_del_test,
     fases,
     lista,
@@ -74,14 +74,11 @@ def main():
         return fail(f'la casilla de {key} ya está marcada')
     try:
         spec = spec_de(key, enlaces)
+        if spec is None:
+            return fail(f'se esperaba un spec de {key}; encontrados: 0')
+        expected = criterios_del_spec(spec)
     except ValueError as exc:
         return fail(str(exc))
-    if spec is None:
-        return fail(f'se esperaba un spec de {key}; encontrados: 0')
-    numbers = CRITERIO.findall(spec.read_text(encoding='utf-8'))
-    if not numbers or len(numbers) != len(set(numbers)):
-        return fail('no hay criterios R<n> válidos o hay identificadores repetidos')
-    expected = {int(n) for n in numbers}
     carpeta = root / CARPETA_TESTS
     if not carpeta.is_dir():
         return fail(f'falta la carpeta {CARPETA_TESTS}; criterios sin test: {lista(expected)}')

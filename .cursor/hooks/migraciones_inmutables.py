@@ -58,7 +58,8 @@ def decidir(evento, raiz):
         return "allow", ""
 
     # Fija un commit para toda la operación y distingue referencia inválida de ruta ausente.
-    revision = git("rev-parse", "--verify", "origin/main^{commit}", raiz=raiz).strip()
+    objeto = git("show-ref", "--verify", "--hash", "refs/remotes/origin/main", raiz=raiz).strip()
+    revision = git("rev-parse", "--verify", f"{objeto}^{{commit}}", raiz=raiz).strip()
     for ruta in migraciones:
         archivos = git(
             "ls-tree", "-z", "--name-only", "--full-tree", revision, "--", ruta,

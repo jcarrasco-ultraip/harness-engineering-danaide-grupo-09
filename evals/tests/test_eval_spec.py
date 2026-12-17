@@ -55,10 +55,17 @@ def test_secciones_faltantes():
     assert not resultado(texto, "preguntas")[0]
 
 
-def test_stack_y_codigos_de_estado():
+def test_detecta_stack_junto_a_un_codigo_de_estado():
     texto = BUENO.replace("guardarlo.", "guardarlo en PostgreSQL y devolver `201`.")
     ok, detalle = resultado(texto, "stack")
-    assert not ok and "PostgreSQL" in detalle and "códigos de estado" in detalle
+    assert not ok and detalle == "PostgreSQL"
+
+
+def test_acepta_el_formato_y_los_estados_observables_de_la_api():
+    texto = BUENO.replace("guardarlo.", "guardarlo y devolver el ticket en JSON con HTTP 201.")
+    texto = texto.replace("rechazar la creación.", "rechazar la creación con código de estado `422`.")
+    assert resultado(texto, "stack")[0]
+    assert eval_spec.evaluar(texto)[0] == 100
 
 
 def test_numero_suelto_no_es_codigo_de_estado():

@@ -33,13 +33,26 @@ NUNCA = [
      "leer o tocar un .env: los secretos no entran al contexto del agente"),
 ]
 GIT = re.compile(r"(?:^|[/\\])git(?:\.exe)?$", re.I)
+POWERSHELL = re.compile(r"(?:^|[/\\])(?:pwsh|powershell)(?:\.exe)?$", re.I)
+POWERSHELL_LITERAL = re.compile(
+    r"\s*(?:pwsh|powershell)(?:\.exe)?(?:[ \t]+-NoProfile)?[ \t]+-Command[ \t]+'((?:[^']|'')*)'\s*",
+    re.I,
+)
+MENCION_PUSH_GIT = re.compile(r"\bgit(?:\.exe)?\b[^;&|\n]*?\bpush\b", re.I)
 SEPARADORES = frozenset(";&|()\n")
 PREFIJOS_SHELL = {"!", "{", "builtin", "command", "do", "elif", "else", "if", "then", "time", "until", "while"}
 CAMBIOS_DIRECTORIO = {
     "cd", "chdir", "popd", "pushd", "sl", "pop-location", "push-location", "set-location",
 }
+CAMBIOS_RAMA = {"checkout", "switch"}
+RENOMBRAR_RAMA = re.compile(r"--mo(?:ve?)?|-[A-Za-z]*[mM][A-Za-z]*")
 RAMAS_PROTEGIDAS = {"main", "master"}
 DESTINO_INCIERTO = "push sin destino verificable: indicá el remoto y un refspec de rama concreto"
+PUSH_OPACO = "ejecutá el push como un comando separado para verificar su destino"
+
+
+class PushOpaco(Exception):
+    """Hay un push reconocible dentro de un comando de PowerShell opaco."""
 
 
 def responder(permiso, usuario="", agente=""):
@@ -58,13 +71,14 @@ def rama_actual(cwd):
     return resultado.stdout.strip()
 
 
-def invocaciones_push(comando, cwd):
+def invocaciones_push(comando, cwd, powershell=False):
     lexer = shlex.shlex(comando, posix=True, punctuation_chars=";&|()\n")
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"
-    if os.name == "nt":
+    if powershell or os.name == "nt":
         lexer.escape = ""
     directorio_shell = Path(cwd) if cwd else None
+    rama_incierta = False
     for separador, tokens in groupby(lexer, key=lambda token: bool(token) and set(token) <= SEPARADORES):
         if separador:
             continue
@@ -79,6 +93,9 @@ def invocaciones_push(comando, cwd):
         if inicio in CAMBIOS_DIRECTORIO:
             # El cambio se evalúa en el shell; una ruta relativa de Git tampoco fija el directorio.
             directorio_shell = None
+        envoltorio_opaco = POWERSHELL.search(inicio) or (powershell and not GIT.search(inicio))
+        if envoltorio_opaco and MENCION_PUSH_GIT.search(" ".join(segmento)):
+            raise PushOpaco
         for indice, token in enumerate(segmento):
             if not GIT.search(token):
                 continue
@@ -87,7 +104,16 @@ def invocaciones_push(comando, cwd):
             cambia_config = False
             for argumento in argumentos:
                 if argumento == "push":
-                    yield list(argumentos), directorio, cambia_config
+                    yield list(argumentos), directorio, cambia_config, rama_incierta
+                    break
+                if argumento == "checkout" and next(argumentos, None) == "--":
+                    # «checkout -- ruta» restaura archivos desde el índice y conserva HEAD.
+                    break
+                if argumento in CAMBIOS_RAMA or (
+                    argumento == "branch" and any(RENOMBRAR_RAMA.fullmatch(opcion) for opcion in argumentos)
+                ):
+                    # Un -C posterior también puede apuntar al checkout cuya rama cambió.
+                    rama_incierta = True
                     break
                 if argumento.startswith("-C"):
                     ruta = next(argumentos, "") if argumento == "-C" else argumento[2:]
@@ -111,7 +137,7 @@ class OpcionesPush(argparse.ArgumentParser):
         raise ValueError(message)
 
 
-def destino_push(argumentos, rama, cwd, cambia_config):
+def destino_push(argumentos, rama, cwd, cambia_config, rama_incierta):
     parser = OpcionesPush(add_help=False, allow_abbrev=False)
     parser.add_argument("-f", "--force", "--force-with-lease", dest="forzado", action="store_true")
     parser.add_argument("--all", "--branches", "--mirror", "--prune", dest="varias_ramas", action="store_true")
@@ -151,9 +177,11 @@ def destino_push(argumentos, rama, cwd, cambia_config):
         implicitos |= not separador and not opciones.delete
         if not destino or any(caracter in destino for caracter in "*$`") or (separador and destino == "HEAD"):
             return DESTINO_INCIERTO
-        if destino.startswith("refs/heads/"):
+        if destino == "@" and not separador and not opciones.delete:
+            destino = "HEAD"
+        elif destino.startswith("refs/heads/"):
             destino = destino.removeprefix("refs/heads/")
-        elif separador or opciones.delete:
+        else:
             # Reconocer la abreviatura sin convertir un destino literal en HEAD.
             rama_destino = destino.removeprefix("heads/")
             if rama_destino in RAMAS_PROTEGIDAS:
@@ -164,6 +192,8 @@ def destino_push(argumentos, rama, cwd, cambia_config):
     if cwd is None and (implicitos or consulta_rama):
         return DESTINO_INCIERTO
     if consulta_rama:
+        if rama_incierta:
+            return DESTINO_INCIERTO
         if rama is None:
             rama = rama_actual(cwd)
         if not rama:
@@ -196,6 +226,11 @@ def configuracion_push_ambigua(remoto, sin_refspec, cwd):
 
 def decidir(comando, rama=None, cwd=None):
     """Devuelve (permiso, motivo). Separada de main para poder testearla."""
+    powershell = POWERSHELL_LITERAL.fullmatch(comando)
+    if powershell:
+        comando = powershell[1].replace("''", "'")
+        if any(caracter in comando for caracter in "$`") and MENCION_PUSH_GIT.search(comando):
+            return "deny", PUSH_OPACO
     for patron, motivo in NUNCA:
         if patron.search(comando):
             return "deny", motivo
@@ -203,11 +238,13 @@ def decidir(comando, rama=None, cwd=None):
         return "allow", ""
     pide_ok = False
     try:
-        for argumentos, directorio, cambia_config in invocaciones_push(comando, cwd):
-            motivo = destino_push(argumentos, rama, directorio, cambia_config)
+        for argumentos, directorio, cambia_config, rama_incierta in invocaciones_push(comando, cwd, bool(powershell)):
+            motivo = destino_push(argumentos, rama, directorio, cambia_config, rama_incierta)
             if motivo:
                 return "deny", motivo
             pide_ok = True
+    except PushOpaco:
+        return "deny", PUSH_OPACO
     except ValueError:
         return "deny", DESTINO_INCIERTO
     if pide_ok:

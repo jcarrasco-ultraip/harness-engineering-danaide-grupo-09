@@ -14,6 +14,8 @@ import ast
 import os
 import re
 import sys
+from collections import Counter
+from itertools import chain, pairwise
 from pathlib import Path
 
 BACKLOG = Path("specs/backlog.md")
@@ -27,12 +29,15 @@ FASE = re.compile(
 )
 CLAVE = re.compile(r"(?<![\w-])MDA-\d+(?!\d)", re.I)
 DECLARACION_FASE = re.compile(
-    r"^[ \t]*(?:#[ \t]+(?:(?:\*\*)?\d+[ \t]*[-–—.:][ \t]*)?"
-    r"|(?:\*\*)?Fase(?:\*\*)?[ \t]*:[ \t]*)"
-    rf"(?:\*\*)?[ \t]*\[?({CLAVE.pattern})",
-    re.I | re.M,
+    r"^ {0,3}(?:#[ \t]+(?:(?:\*\*)?\d+[ \t]*[-–—.:][ \t]*)?"
+    r"|(?:\*\*)?(?:Fase|(?P<historia>Historia(?:[ \t]+de[ \t]+origen)?))(?:\*\*)?[ \t]*:[ \t]*)"
+    rf"(?:\*\*)?[ \t]*\[?(?P<clave>{CLAVE.pattern})",
+    re.I,
 )
-SECCION_SPEC = re.compile(r"^#{2,6}[ \t]+", re.M)
+TITULO_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
+SUBRAYADO_SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+CERCA_MARKDOWN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+CODIGO_O_COMENTARIO = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|(?P<comienza><!--)")
 LINK_SPEC = re.compile(r"\]\(([^)\n]*spec\.md)\)")
 CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
 TEST_POR_NOMBRE = re.compile(r"test((?:_[rR]\d+)+)(?:_|$)")
@@ -54,6 +59,67 @@ def fases(backlog):
             yield clave.group(0).upper(), m.group("marca").lower() == "x", enlaces, m.start("marca")
 
 
+def lineas_markdown(spec):
+    """Omite bloques de código y comentarios sin unir líneas separadas."""
+    cerca_abierta = ""
+    comentario_abierto = False
+    admite_codigo_indentado = True
+    for linea in spec.read_text(encoding="utf-8-sig").splitlines():
+        cerca = CERCA_MARKDOWN.match(linea)
+        if cerca_abierta:
+            if cerca and cerca[1].startswith(cerca_abierta) and not cerca[2].strip():
+                cerca_abierta = ""
+            yield ""
+            continue
+        if cerca and not comentario_abierto and (cerca[1].startswith("~") or "`" not in cerca[2]):
+            cerca_abierta = cerca[1]
+            admite_codigo_indentado = True
+            yield ""
+            continue
+        # Un bloque indentado continúa entre líneas en blanco y no interrumpe un párrafo.
+        if admite_codigo_indentado and not comentario_abierto and linea.expandtabs(4).startswith("    "):
+            yield ""
+            continue
+
+        visibles = []
+        while linea:
+            if comentario_abierto:
+                _, separador, linea = linea.partition("-->")
+                comentario_abierto = not separador
+            else:
+                inicio = next((m for m in CODIGO_O_COMENTARIO.finditer(linea) if m["comienza"]), None)
+                if inicio is None:
+                    visibles.append(linea)
+                    break
+                visibles.append(linea[:inicio.start()])
+                linea = linea[inicio.end():]
+                comentario_abierto = True
+        visible = "".join(visibles)
+        admite_codigo_indentado = not visible.strip() or bool(TITULO_ATX.match(visible))
+        yield visible
+
+
+def fases_declaradas(spec):
+    """Lee la identidad de fase en el encabezado anterior a la primera sección."""
+    declaraciones = set()
+    historias = set()
+    for linea, siguiente in pairwise(chain(lineas_markdown(spec), ("",))):
+        titulo_atx = TITULO_ATX.match(linea)
+        if titulo_atx:
+            if len(titulo_atx[1]) > 1:
+                break
+        elif linea.strip() and (subrayado := SUBRAYADO_SETEXT.fullmatch(siguiente)):
+            if subrayado[1].startswith("-"):
+                break
+            linea = f"# {linea.lstrip()}"
+        declaracion = DECLARACION_FASE.match(linea)
+        if declaracion:
+            claves = historias if declaracion["historia"] else declaraciones
+            claves.add(declaracion["clave"].upper())
+    # La historia de origen identifica la fase cuando el título y el campo Fase no lo hacen.
+    return declaraciones or historias
+
+
 def spec_de(clave, enlaces):
     """Usa el enlace del backlog o busca un único encabezado con la clave de fase."""
     if len(enlaces) > 1:
@@ -61,17 +127,20 @@ def spec_de(clave, enlaces):
     if enlaces:
         ruta = (BACKLOG.parent / enlaces[0]).resolve()
         if ruta.is_file():
-            texto = ruta.read_text(encoding="utf-8", errors="ignore")
-            encabezado = SECCION_SPEC.split(texto, maxsplit=1)[0]
-            ajenas = {declarada.upper() for declarada in DECLARACION_FASE.findall(encabezado)} - {clave}
+            try:
+                ajenas = fases_declaradas(ruta) - {clave}
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"{clave} enlaza {enlaces[0]}, que no está codificado en UTF-8") from exc
             if ajenas:
                 raise ValueError(f"{clave} enlaza {enlaces[0]}, que declara {', '.join(sorted(ajenas))}")
             return ruta
-    propia = re.compile(rf"(?<![\w-]){clave}(?!\d)", re.I)
     candidatos = []
     for spec in BACKLOG.parent.glob("*/spec.md"):
-        encabezado = spec.read_text(encoding="utf-8", errors="ignore").splitlines()[:5]
-        if any(propia.search(linea) for linea in encabezado):
+        try:
+            declaraciones = fases_declaradas(spec)
+        except UnicodeDecodeError:
+            continue
+        if declaraciones == {clave}:
             candidatos.append(spec)
     if len(candidatos) > 1:
         raise ValueError(f"se esperaba un spec de {clave}; encontrados: {len(candidatos)}")
@@ -116,6 +185,17 @@ def lista(numeros):
     return ", ".join(f"R{n}" for n in sorted(numeros)) or "ninguno"
 
 
+def criterios_del_spec(spec):
+    texto = "\n".join(lineas_markdown(spec))
+    numeros = Counter(int(n) for n in CRITERIO.findall(texto))
+    if not numeros:
+        raise ValueError("no hay criterios R<n> válidos")
+    repetidos = {numero for numero, veces in numeros.items() if veces > 1}
+    if repetidos:
+        raise ValueError(f"identificadores de criterio repetidos: {lista(repetidos)}")
+    return set(numeros)
+
+
 def main():
     if not BACKLOG.exists():
         print("Sin specs/backlog.md todavía: nada que verificar.")
@@ -134,17 +214,22 @@ def main():
                 anotar("error", f"{clave} está tachada pero no tiene spec en specs/*/spec.md.")
                 fallas += 1
             continue
-        criterios = {int(n) for n in CRITERIO.findall(spec.read_text(encoding="utf-8", errors="ignore"))}
+        try:
+            criterios = criterios_del_spec(spec)
+        except ValueError as exc:
+            anotar("error" if tachada else "notice", f"{clave}: {exc}")
+            fallas += tachada
+            continue
         faltan = criterios - tests_por_criterio(clave)
         if tachada and faltan:
             anotar("error", f"{clave} está tachada y le faltan tests: {lista(faltan)}.")
             fallas += 1
         elif tachada:
             print(f"{clave}: tachada, {len(criterios)} criterios con test.")
-        elif criterios and not faltan and clave.lower() in rama.lower():
+        elif not faltan and clave.lower() in rama.lower():
             anotar("warning", f"{clave}: todos los criterios tienen test. "
                               "Marcá la casilla después del merge del PR de fase.")
-        elif criterios:
+        else:
             anotar("notice", f"{clave} (sin tachar): con test {lista(criterios - faltan)}; sin test {lista(faltan)}.")
     return 1 if fallas else 0
 

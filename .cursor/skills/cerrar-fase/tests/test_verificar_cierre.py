@@ -132,6 +132,7 @@ class CierreTest(unittest.TestCase):
             '# MDA-1 — Crear',
             '# **001 — MDA-1: Crear**',
             '# 001 — Crear\n\n**Fase:** [MDA-1](../backlog.md).',
+            '# 001 — Crear\n\n**Historia de origen:** [MDA-1](../../README.md).',
         ):
             ajeno.write_text(f'{declaracion}\n\n- **R1.** Uno\n', encoding='utf-8')
             for marca in (' ', 'x'):
@@ -153,13 +154,110 @@ class CierreTest(unittest.TestCase):
         self.assertIn('encontrados: 2', self.verificar_gate(1))
 
     def test_enlace_roto_admite_un_unico_encabezado(self):
-        self.backlog.write_text('- [ ] MDA-2 Ensayo [Spec](inexistente/spec.md)\n', encoding='utf-8')
+        for encabezado in (
+            '# MDA-2',
+            '# 002 — Asignar\n\n**Historia de origen:** [MDA-1](../../README.md).\n\n'
+            '**Acuerdos aplicables:** [Constitución](../../constitution.md).\n\n'
+            '**Fase:** [MDA-2](../backlog.md).',
+            '# 002 — Asignar\n\n**Historia de origen:** [MDA-2](../../README.md).',
+        ):
+            with self.subTest(encabezado=encabezado):
+                self.spec.write_text(f'{encabezado}\n\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
+                self.backlog.write_text('- [ ] MDA-2 Ensayo [Spec](inexistente/spec.md)\n', encoding='utf-8')
+                self.verificar('def test_r1_r2_ok(): pass\n', True)
+                self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_fallback_no_atribuye_a_la_fase_un_spec_que_solo_la_menciona(self):
+        self.spec.write_text('# MDA-1 — Crear\n\nDepende de MDA-2.\n\n- **R1.** Uno\n', encoding='utf-8')
+        for enlace in ('', ' [Spec](inexistente/spec.md)'):
+            with self.subTest(enlace=enlace):
+                self.backlog.write_text(f'- [ ] MDA-2 Ensayo{enlace}\n', encoding='utf-8')
+                salida = self.verificar('def test_r1_ok(): pass\n', False)
+                self.assertIn('se esperaba un spec de MDA-2; encontrados: 0', salida)
+                self.backlog.write_text(f'- [x] MDA-2 Ensayo{enlace}\n', encoding='utf-8')
+                self.assertIn('MDA-2 está tachada pero no tiene spec', self.verificar_gate(1))
+
+    def test_fallback_ignora_metadatos_dentro_de_un_ejemplo(self):
+        self.spec.write_text(
+            '# Asignar\n\n```markdown\n**Fase:** MDA-1\n## Ejemplo\n```\n\n'
+            '**Fase:** [MDA-2](../backlog.md).\n\n- **R1.** Uno\n- **R2.** Dos\n',
+            encoding='utf-8',
+        )
         self.verificar('def test_r1_r2_ok(): pass\n', True)
         self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
 
+    def test_fallback_ignora_declaraciones_en_comentarios_y_secciones(self):
+        for falso_encabezado in (
+            '<!--\n**Fase:** MDA-2\n-->',
+            'Contexto\n--------\n**Fase:** MDA-2',
+        ):
+            with self.subTest(encabezado=falso_encabezado):
+                self.spec.write_text(f'# Ejemplo\n\n{falso_encabezado}\n\n- **R1.** Uno\n', encoding='utf-8')
+                self.backlog.write_text('- [ ] MDA-2 Ensayo\n', encoding='utf-8')
+                self.assertIn('encontrados: 0', self.verificar('def test_r1_ok(): pass\n', False))
+                self.backlog.write_text('- [x] MDA-2 Ensayo\n', encoding='utf-8')
+                self.assertIn('MDA-2 está tachada pero no tiene spec', self.verificar_gate(1))
+
+    def test_fallback_admite_titulo_setext_con_bom(self):
+        self.spec.write_text('MDA-2 — Asignar\n================\n\n- **R1.** Uno\n', encoding='utf-8-sig')
+        self.verificar('def test_r1_ok(): pass\n', True)
+        self.assertIn('MDA-2: tachada, 1 criterios con test.', self.verificar_gate(0))
+
+    def test_fallback_omite_un_spec_ajeno_que_no_es_utf8(self):
+        ajeno = self.root / 'specs' / '001' / 'spec.md'
+        ajeno.parent.mkdir()
+        ajeno.write_bytes(b'# MDA-1\n\xff\n')
+        self.verificar('def test_r1_r2_ok(): pass\n', True)
+        self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_enlace_a_spec_que_no_es_utf8_identifica_el_error(self):
+        self.spec.write_bytes(b'# MDA-2\n\xff\n')
+        diagnostico = 'MDA-2 enlaza 002/spec.md, que no está codificado en UTF-8'
+        self.backlog.write_text('- [ ] MDA-2 Ensayo [Spec](002/spec.md)\n', encoding='utf-8')
+        self.assertIn(diagnostico, self.verificar('def test_r1_r2_ok(): pass\n', False))
+        self.backlog.write_text('- [x] MDA-2 Ensayo [Spec](002/spec.md)\n', encoding='utf-8')
+        self.assertIn(diagnostico, self.verificar_gate(1))
+
+    def test_cierre_y_gate_ignoran_criterios_en_ejemplos_y_comentarios(self):
+        for ejemplo in ('```markdown\n- **R2.** Ejemplo\n<!--\n```', '<!--\n- **R2.** Ejemplo\n```\n-->'):
+            with self.subTest(ejemplo=ejemplo):
+                self.spec.write_text(f'# MDA-2\n\n{ejemplo}\n\n- **R1.** Uno\n', encoding='utf-8')
+                self.backlog.write_text('- [ ] MDA-2 Ensayo\n', encoding='utf-8')
+                self.verificar('def test_r1_ok(): pass\n', True)
+                self.assertIn('MDA-2: tachada, 1 criterios con test.', self.verificar_gate(0))
+
+    def test_comienzo_de_comentario_en_codigo_en_linea_no_oculta_criterios(self):
+        self.spec.write_text('# MDA-2\n\nEjemplo de sintaxis `<!--`.\n\n- **R1.** Uno\n', encoding='utf-8')
+        self.verificar('def test_r1_ok(): pass\n', True)
+        self.assertIn('MDA-2: tachada, 1 criterios con test.', self.verificar_gate(0))
+
+    def test_backticks_en_linea_no_ocultan_un_criterio_sin_test(self):
+        self.spec.write_text(
+            '# MDA-2\n\n- **R1.** Uno\n\n```HTTP 422``` es observable.\n\n- **R2.** Dos\n',
+            encoding='utf-8',
+        )
+        self.assertIn('sin test aprobado: R2', self.verificar('def test_r1_ok(): pass\n', False))
+        self.backlog.write_text('- [x] MDA-2 Ensayo\n', encoding='utf-8')
+        self.assertIn('le faltan tests: R2', self.verificar_gate(1))
+
+    def test_codigo_indentado_no_acredita_criterios(self):
+        for sangria in ('    ', '\t'):
+            with self.subTest(sangria=sangria):
+                self.spec.write_text(
+                    f'# MDA-2\n\nEjemplo:\n\n{sangria}- **R1.** Uno\n\n{sangria}- **R2.** Dos\n',
+                    encoding='utf-8',
+                )
+                self.backlog.write_text('- [ ] MDA-2 Ensayo\n', encoding='utf-8')
+                self.assertIn('no hay criterios', self.verificar('def test_r1_r2_ok(): pass\n', False))
+                self.backlog.write_text('- [x] MDA-2 Ensayo\n', encoding='utf-8')
+                self.assertIn('no hay criterios', self.verificar_gate(1))
+
     def test_criterio_duplicado(self):
-        self.spec.write_text('# MDA-2\n- **R1.** Uno\n- **R1.** Otro\n', encoding='utf-8')
-        self.verificar('def test_r1_ok(): assert True\n', False)
+        for duplicado in ('R1', 'R01'):
+            with self.subTest(duplicado=duplicado):
+                self.spec.write_text(f'# MDA-2\n- **R1.** Uno\n- **{duplicado}.** Otro\n', encoding='utf-8')
+                salida = self.verificar('def test_r1_ok(): assert True\n', False)
+                self.assertIn('identificadores de criterio repetidos: R1', salida)
 
     def test_formatos_de_criterio(self):
         aprobados = 'def test_r1_ok(): assert True\ndef test_r2_ok(): assert True\n'

@@ -16,16 +16,13 @@ from pathlib import Path
 UMBRAL = 70  # puntaje mínimo para que el gate pase (0 a 100)
 MAX_CRITERIOS = 12  # el mismo tope que usa la skill siguiente-fase para proponer partir la fase
 
-# Lo que la constitución deja fuera del spec: el spec describe comportamiento, no elige stack,
-# códigos de estado ni formato de error. Se buscan como palabra entera, sin distinguir mayúsculas.
+# El spec puede describir formatos y estados observables de una API, como JSON y HTTP 422.
+# Las tecnologías de implementación se buscan como palabras enteras, sin distinguir mayúsculas.
 STACK = [
     "FastAPI", "Flask", "Django", "PostgreSQL", "Postgres", "SQLite", "MySQL", "SQLAlchemy",
-    "Alembic", "Pydantic", "Docker", "pytest", "JSON", "HTTP", "JWT", "endpoint",
+    "Alembic", "Pydantic", "Docker", "pytest", "JWT", "endpoint",
 ]
 VERBO_HTTP = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE)\s+/")
-# Un código de estado: entre comillas invertidas o detrás de «código», «status» o «HTTP». Un número
-# suelto (por ejemplo, «entre 1 y 100») no cuenta.
-CODIGO_HTTP = re.compile(r"`[1-5]\d\d`|\b(?:c[oó]digo(?:\s+de\s+estado)?|status|HTTP)\s+[1-5]\d\d\b", re.I)
 
 # Un criterio es una línea que empieza con R<n> (mismos formatos que verificar_cierre.py).
 CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
@@ -70,8 +67,6 @@ def menciones_de_stack(texto):
             hallados.append(palabra)
     if VERBO_HTTP.search(texto):
         hallados.append("rutas HTTP")
-    if CODIGO_HTTP.search(texto):
-        hallados.append("códigos de estado")
     return hallados
 
 
