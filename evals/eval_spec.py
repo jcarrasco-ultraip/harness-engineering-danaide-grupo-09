@@ -13,6 +13,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gates"))
+from trazabilidad import lineas_markdown  # noqa: E402
+
 UMBRAL = 70  # puntaje mínimo para que el gate pase (0 a 100)
 MAX_CRITERIOS = 12  # el mismo tope que usa la skill siguiente-fase para proponer partir la fase
 
@@ -72,7 +75,8 @@ def menciones_de_stack(texto):
 
 def evaluar(texto):
     """Devuelve (puntaje, resultados) con un resultado por chequeo: (id, ok, detalle)."""
-    crits = criterios(texto)
+    visible = "\n".join(lineas_markdown(texto))
+    crits = criterios(visible)
     numeros = [n for n, _ in crits]
     resultados = []
 
@@ -101,9 +105,10 @@ def evaluar(texto):
 
     resultados.append(("tamano", 0 < len(crits) <= MAX_CRITERIOS,
                        f"{len(crits)} criterios" + ("" if len(crits) <= MAX_CRITERIOS else ": conviene partir la fase")))
-    resultados.append(("fuera", bool(SECCION_FUERA.search(texto)), "presente" if SECCION_FUERA.search(texto) else "falta"))
-    resultados.append(("preguntas", bool(SECCION_PREGUNTAS.search(texto)),
-                       "presente" if SECCION_PREGUNTAS.search(texto) else "falta"))
+    fuera = bool(SECCION_FUERA.search(visible))
+    preguntas = bool(SECCION_PREGUNTAS.search(visible))
+    resultados.append(("fuera", fuera, "presente" if fuera else "falta"))
+    resultados.append(("preguntas", preguntas, "presente" if preguntas else "falta"))
     stack = menciones_de_stack(texto)
     resultados.append(("stack", not stack, ", ".join(stack) if stack else "nada"))
 
@@ -129,7 +134,7 @@ def main(argv):
         return 0
     salida, fallan = [], []
     for ruta in rutas:
-        puntaje, resultados = evaluar(ruta.read_text(encoding="utf-8", errors="ignore"))
+        puntaje, resultados = evaluar(ruta.read_text(encoding="utf-8-sig", errors="ignore"))
         salida.append(tabla(ruta.as_posix(), puntaje, resultados))
         if puntaje < UMBRAL:
             fallan.append(f"{ruta.as_posix()} ({puntaje})")

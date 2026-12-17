@@ -36,6 +36,9 @@ DECLARACION_FASE = re.compile(
 )
 TITULO_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 SUBRAYADO_SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+SEPARADOR_HORIZONTAL = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
+MARCADOR_LISTA = re.compile(r"^ {0,3}(?:[-+*]|(?P<numero>[0-9]{1,9})[.)])(?: {1,4}(?=\S)| *$)")
+CITA_MARKDOWN = re.compile(r"^ {0,3}>")
 CERCA_MARKDOWN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CODIGO_O_COMENTARIO = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|(?P<comienza><!--)")
 LINK_SPEC = re.compile(r"\]\(([^)\n]*spec\.md)\)")
@@ -59,25 +62,39 @@ def fases(backlog):
             yield clave.group(0).upper(), m.group("marca").lower() == "x", enlaces, m.start("marca")
 
 
-def lineas_markdown(spec):
+def lineas_markdown(texto):
     """Omite bloques de código y comentarios sin unir líneas separadas."""
     cerca_abierta = ""
     comentario_abierto = False
     admite_codigo_indentado = True
-    for linea in spec.read_text(encoding="utf-8-sig").splitlines():
+    parrafo_abierto = False
+    sangrias_lista = [0]
+    item_vacio = False
+    for linea in texto.splitlines():
         cerca = CERCA_MARKDOWN.match(linea)
         if cerca_abierta:
             if cerca and cerca[1].startswith(cerca_abierta) and not cerca[2].strip():
                 cerca_abierta = ""
             yield ""
             continue
+        # Un bloque indentado continúa entre líneas en blanco y no interrumpe un párrafo.
+        if item_vacio and not linea.strip():
+            sangrias_lista.pop()
+        item_vacio = False
+        anterior = sangrias_lista[-1]
+        if not comentario_abierto:
+            expandida = linea.expandtabs(4)
+            if expandida.strip():
+                sangria = len(expandida) - len(expandida.lstrip(" "))
+                while sangria < sangrias_lista[-1]:
+                    sangrias_lista.pop()
+            if admite_codigo_indentado and expandida[sangrias_lista[-1]:].startswith("    "):
+                yield ""
+                continue
         if cerca and not comentario_abierto and (cerca[1].startswith("~") or "`" not in cerca[2]):
             cerca_abierta = cerca[1]
             admite_codigo_indentado = True
-            yield ""
-            continue
-        # Un bloque indentado continúa entre líneas en blanco y no interrumpe un párrafo.
-        if admite_codigo_indentado and not comentario_abierto and linea.expandtabs(4).startswith("    "):
+            parrafo_abierto = False
             yield ""
             continue
 
@@ -95,7 +112,19 @@ def lineas_markdown(spec):
                 linea = linea[inicio.end():]
                 comentario_abierto = True
         visible = "".join(visibles)
-        admite_codigo_indentado = not visible.strip() or bool(TITULO_ATX.match(visible))
+        contenido = visible.expandtabs(4)[sangrias_lista[-1]:]
+        cierra_setext = parrafo_abierto and anterior == sangrias_lista[-1] and SUBRAYADO_SETEXT.fullmatch(contenido)
+        separador = SEPARADOR_HORIZONTAL.fullmatch(contenido)
+        if not (cierra_setext or separador) and (marcador := MARCADOR_LISTA.match(contenido)):
+            numero = marcador["numero"]
+            sigue_parrafo = parrafo_abierto and anterior == sangrias_lista[-1]
+            if not (sigue_parrafo and numero and int(numero) != 1):
+                sangrias_lista.append(sangrias_lista[-1] + marcador.end())
+                contenido = contenido[marcador.end():]
+                item_vacio = not contenido.strip()
+        termina_bloque = cierra_setext or separador or TITULO_ATX.match(contenido)
+        admite_codigo_indentado = not contenido.strip() or bool(termina_bloque)
+        parrafo_abierto = not admite_codigo_indentado and not CITA_MARKDOWN.match(contenido)
         yield visible
 
 
@@ -103,7 +132,8 @@ def fases_declaradas(spec):
     """Lee la identidad de fase en el encabezado anterior a la primera sección."""
     declaraciones = set()
     historias = set()
-    for linea, siguiente in pairwise(chain(lineas_markdown(spec), ("",))):
+    texto = spec.read_text(encoding="utf-8-sig")
+    for linea, siguiente in pairwise(chain(lineas_markdown(texto), ("",))):
         titulo_atx = TITULO_ATX.match(linea)
         if titulo_atx:
             if len(titulo_atx[1]) > 1:
@@ -186,7 +216,7 @@ def lista(numeros):
 
 
 def criterios_del_spec(spec):
-    texto = "\n".join(lineas_markdown(spec))
+    texto = "\n".join(lineas_markdown(spec.read_text(encoding="utf-8-sig")))
     numeros = Counter(int(n) for n in CRITERIO.findall(texto))
     if not numeros:
         raise ValueError("no hay criterios R<n> válidos")

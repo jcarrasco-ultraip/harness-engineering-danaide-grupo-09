@@ -252,6 +252,35 @@ class CierreTest(unittest.TestCase):
                 self.backlog.write_text('- [x] MDA-2 Ensayo\n', encoding='utf-8')
                 self.assertIn('no hay criterios', self.verificar_gate(1))
 
+    def test_codigo_indentado_despues_de_titulo_o_separador_no_acredita_criterios(self):
+        for bloque, sangria in (
+            ('Ejemplo\n-------', '    '),
+            ('Ejemplo\n=======', '    '),
+            ('- - -', '    '),
+            ('- Pauta\n  ---', '      '),
+            ('- Pauta\n```text\nEjemplo\n```', '    '),
+            ('Párrafo\n2. Pauta\n', '    '),
+            ('- Pauta\n-\n', '    '),
+        ):
+            with self.subTest(bloque=bloque, sangria=sangria):
+                self.spec.write_text(
+                    f'# MDA-2\n\n{bloque}\n{sangria}- **R1.** Solo un ejemplo\n', encoding='utf-8',
+                )
+                self.backlog.write_text('- [ ] MDA-2 Ensayo\n', encoding='utf-8')
+                self.assertIn('no hay criterios', self.verificar('def test_r1_ok(): pass\n', False))
+                self.backlog.write_text('- [x] MDA-2 Ensayo\n', encoding='utf-8')
+                self.assertIn('no hay criterios', self.verificar_gate(1))
+
+    def test_titulo_o_separador_dentro_de_lista_conserva_criterio_anidado(self):
+        for bloque in ('- Pauta\n  ---', '- Pauta\n  - - -', '1. Pauta\n   =====', '- Pauta\n-', '> Pauta\n='):
+            with self.subTest(bloque=bloque):
+                self.spec.write_text(
+                    f'# MDA-2\n\n{bloque}\n    - **R1.** El sistema debe guardar.\n', encoding='utf-8',
+                )
+                self.backlog.write_text('- [ ] MDA-2 Ensayo\n', encoding='utf-8')
+                self.verificar('def test_r1_ok(): pass\n', True)
+                self.assertIn('MDA-2: tachada, 1 criterios con test.', self.verificar_gate(0))
+
     def test_criterio_duplicado(self):
         for duplicado in ('R1', 'R01'):
             with self.subTest(duplicado=duplicado):

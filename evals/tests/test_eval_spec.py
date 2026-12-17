@@ -78,3 +78,25 @@ def test_main_sale_con_uno_debajo_del_umbral(tmp_path, capsys):
     spec.write_text("# Sin nada\n", encoding="utf-8")
     assert eval_spec.main([str(spec)]) == 1
     assert "0/100" in capsys.readouterr().out
+
+
+def test_main_rechaza_un_spec_con_criterios_y_secciones_solo_en_un_ejemplo(tmp_path, capsys):
+    spec = tmp_path / "spec.md"
+    spec.write_text(f"# MDA-9\n\n~~~markdown\n{BUENO}~~~\n", encoding="utf-8")
+    assert eval_spec.main([str(spec)]) == 1
+    assert "0/100" in capsys.readouterr().out
+
+
+def test_main_reconoce_cerca_en_primera_linea_de_un_spec_con_bom(tmp_path, capsys):
+    spec = tmp_path / "spec.md"
+    spec.write_text(f"~~~markdown\n{BUENO}~~~\n", encoding="utf-8-sig")
+    assert eval_spec.main([str(spec)]) == 1
+    assert "0/100" in capsys.readouterr().out
+
+
+def test_ignora_secciones_de_ejemplo_aunque_haya_criterios_reales():
+    criterios, secciones = BUENO.split("## Fuera de alcance", maxsplit=1)
+    texto = f"{criterios}<!--\n## Fuera de alcance{secciones}-->\n"
+    assert resultado(texto, "ids")[0]
+    assert not resultado(texto, "fuera")[0]
+    assert not resultado(texto, "preguntas")[0]
