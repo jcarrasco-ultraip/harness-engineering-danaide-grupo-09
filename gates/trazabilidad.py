@@ -58,7 +58,9 @@ def fases(backlog):
     for m in FASE.finditer(backlog):
         clave = CLAVE.search(m.group("titulo"))
         if clave:
-            enlaces = list(dict.fromkeys(LINK_SPEC.findall(m.group(0))))
+            enlaces = list(dict.fromkeys(
+                enlace for linea in lineas_markdown(m.group(0)) for enlace in LINK_SPEC.findall(linea)
+            ))
             yield clave.group(0).upper(), m.group("marca").lower() == "x", enlaces, m.start("marca")
 
 

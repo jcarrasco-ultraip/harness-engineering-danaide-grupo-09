@@ -124,6 +124,21 @@ class CierreTest(unittest.TestCase):
                 self.verificar('def test_r1_r2_ok(): pass\n', True)
                 self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
 
+    def test_ambos_ignoran_el_enlace_comentado_del_backlog(self):
+        casilla = '- [ ] MDA-2 Ensayo [Spec](002/spec.md)\n'
+        comentario = '  <!-- referencia anterior\n  [Spec](001/spec.md)\n  -->\n'
+        self.backlog.write_text(casilla + comentario, encoding='utf-8')
+        self.verificar('def test_r1_r2_ok(): pass\n', True)
+        self.assertEqual(self.backlog.read_text(encoding='utf-8'), casilla.replace('[ ]', '[x]') + comentario)
+        self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_ambos_rechazan_dos_enlaces_activos_del_backlog(self):
+        casilla = '- [ ] MDA-2 Ensayo [Spec](002/spec.md)\n  [Otro spec](001/spec.md)\n'
+        self.backlog.write_text(casilla, encoding='utf-8')
+        self.assertIn('más de un enlace', self.verificar('def test_r1_r2_ok(): pass\n', False))
+        self.backlog.write_text(casilla.replace('[ ]', '[x]'), encoding='utf-8')
+        self.assertIn('más de un enlace', self.verificar_gate(1))
+
     def test_ambos_rechazan_un_spec_enlazado_de_otra_fase(self):
         ajeno = self.root / 'specs' / '001' / 'spec.md'
         ajeno.parent.mkdir()
