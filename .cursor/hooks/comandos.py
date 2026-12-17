@@ -145,7 +145,7 @@ def destino_push(argumentos, rama, cwd, cambia_config, rama_incierta):
     parser.add_argument("--repo")
     parser.add_argument("-o", "--push-option", "--receive-pack", "--exec", action="append")
     parser.add_argument(
-        "--porcelain", "--follow-tags", "--atomic", "--no-atomic", "--progress", "--no-progress",
+        "--porcelain", "--follow-tags", "--no-follow-tags", "--atomic", "--no-atomic", "--progress", "--no-progress",
         "--force-if-includes", "--no-force-if-includes", "--signed", "--no-signed", "--verify",
         "--thin", "--no-thin", "-u", "--set-upstream", "-n", "--dry-run", "-v", "--verbose",
         "-q", "--quiet", "-4", "--ipv4", "-6", "--ipv6", action="store_true",

@@ -51,6 +51,7 @@ def test_push_parado_en_main_frena(tmp_path):
 
 @pytest.mark.parametrize(("comando", "rama", "permiso"), [
     ("git push --porcelain origin", "main", "deny"),
+    ("git push --dry-run --no-follow-tags origin HEAD:refs/heads/feature", "feature", "ask"),
     ("git push origin main-preview", "feature", "ask"),
     ("git push origin 'HEAD:refs/heads/main'", "feature", "deny"),
     ("git push origin 'HEAD:heads/main'", "feature", "deny"),
@@ -74,6 +75,14 @@ def test_push_parado_en_main_frena(tmp_path):
 ])
 def test_push_interpreta_opciones_y_destino(tmp_path, comando, rama, permiso):
     assert comandos.decidir(comando, rama, cwd=tmp_path)[0] == permiso
+
+
+def test_no_follow_tags_conserva_la_proteccion_de_main(tmp_path):
+    permiso, motivo = comandos.decidir(
+        "git push --dry-run --no-follow-tags origin HEAD:refs/heads/main", "feature", cwd=tmp_path,
+    )
+    assert permiso == "deny"
+    assert "push directo a main" in motivo
 
 
 def test_push_por_stdin_verifica_checkout_y_mapeo_del_remoto(tmp_path):
