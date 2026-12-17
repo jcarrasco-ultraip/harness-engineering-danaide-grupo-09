@@ -128,7 +128,11 @@ class CierreTest(unittest.TestCase):
         ajeno = self.root / 'specs' / '001' / 'spec.md'
         ajeno.parent.mkdir()
         self.escribir_tests('mda_2/test_demo.py', 'def test_r1_ok(): pass\n')
-        for declaracion in ('# MDA-1 — Crear', '# 001 — Crear\n\n**Fase:** [MDA-1](../backlog.md).'):
+        for declaracion in (
+            '# MDA-1 — Crear',
+            '# **001 — MDA-1: Crear**',
+            '# 001 — Crear\n\n**Fase:** [MDA-1](../backlog.md).',
+        ):
             ajeno.write_text(f'{declaracion}\n\n- **R1.** Uno\n', encoding='utf-8')
             for marca in (' ', 'x'):
                 with self.subTest(declaracion=declaracion, marca=marca):

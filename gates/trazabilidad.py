@@ -27,9 +27,9 @@ FASE = re.compile(
 )
 CLAVE = re.compile(r"(?<![\w-])MDA-\d+(?!\d)", re.I)
 DECLARACION_FASE = re.compile(
-    r"^[ \t]*(?:#[ \t]+(?:\d+[ \t]*[-–—.:][ \t]*)?"
-    r"|(?:\*\*)?Fase(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*\[?)"
-    rf"({CLAVE.pattern})",
+    r"^[ \t]*(?:#[ \t]+(?:(?:\*\*)?\d+[ \t]*[-–—.:][ \t]*)?"
+    r"|(?:\*\*)?Fase(?:\*\*)?[ \t]*:[ \t]*)"
+    rf"(?:\*\*)?[ \t]*\[?({CLAVE.pattern})",
     re.I | re.M,
 )
 SECCION_SPEC = re.compile(r"^#{2,6}[ \t]+", re.M)

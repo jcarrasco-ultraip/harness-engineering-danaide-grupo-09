@@ -39,12 +39,14 @@ def test_comandos_que_pasan(comando):
     assert comandos.decidir(comando, "MDA-1-tickets")[0] == "allow"
 
 
-def test_push_de_una_rama_pide_ok():
-    assert comandos.decidir("git push -u origin MDA-1-tickets", "MDA-1-tickets")[0] == "ask"
+def test_push_de_una_rama_pide_ok(tmp_path):
+    assert comandos.decidir("git push -u origin MDA-1-tickets", "MDA-1-tickets", cwd=tmp_path)[0] == "ask"
 
 
-def test_push_parado_en_main_frena():
-    assert comandos.decidir("git push", "main")[0] == "deny"
+def test_push_parado_en_main_frena(tmp_path):
+    permiso, motivo = comandos.decidir("git push", "main", cwd=tmp_path)
+    assert permiso == "deny"
+    assert "push directo a main" in motivo
 
 
 @pytest.mark.parametrize(("comando", "rama", "permiso"), [
@@ -63,8 +65,8 @@ def test_push_parado_en_main_frena():
     ("git push --verbose origin feature", "main", "ask"),
     ("git push origin tag main", "main", "ask"),
 ])
-def test_push_interpreta_opciones_y_destino(comando, rama, permiso):
-    assert comandos.decidir(comando, rama)[0] == permiso
+def test_push_interpreta_opciones_y_destino(tmp_path, comando, rama, permiso):
+    assert comandos.decidir(comando, rama, cwd=tmp_path)[0] == permiso
 
 
 def test_push_por_stdin_verifica_checkout_y_mapeo_del_remoto(tmp_path):
@@ -85,6 +87,8 @@ def test_push_por_stdin_verifica_checkout_y_mapeo_del_remoto(tmp_path):
     ("cd ../estable; git -C . push origin HEAD", "deny"),
     ("cd ../estable\ngit push origin feature", "deny"),
     ("pushd ../estable && git push origin", "deny"),
+    ("time cd ../estable && git push origin", "deny"),
+    ("time -p cd ../estable && git push origin", "deny"),
     ("cd ../estable && git push origin HEAD:refs/heads/main", "deny"),
     ("cd ../estable && git push origin HEAD:refs/heads/feature", "ask"),
     ('cd ../estable && git -C "{trabajo}" push origin', "ask"),
@@ -100,6 +104,19 @@ def test_push_compuesto_por_stdin_verifica_el_directorio_efectivo(tmp_path, coma
 
     evento = {"command": comando.format(trabajo=trabajo), "cwd": str(trabajo)}
     assert correr("comandos.py", evento)["permission"] == permiso
+
+
+@pytest.mark.parametrize(("comando", "permiso"), [
+    ("git push origin", "deny"),
+    ("git -C . push origin feature", "deny"),
+    ('git -C "{repo}" push origin', "ask"),
+    ("git push origin HEAD:refs/heads/feature", "ask"),
+])
+def test_push_por_stdin_sin_cwd_no_usa_el_directorio_del_hook(tmp_path, comando, permiso):
+    subprocess.run(["git", "init", "-q", "-b", "feature", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "push.default", "current"], check=True)
+    evento = {"command": comando.format(repo=tmp_path)}
+    assert correr("comandos.py", evento, cwd=tmp_path)["permission"] == permiso
 
 
 @pytest.mark.parametrize(("ruta", "permiso"), [
@@ -128,9 +145,9 @@ def test_lecturas_permitidas(ruta):
     assert contexto.decidir(ruta)[0] == "allow"
 
 
-def correr(script, evento):
+def correr(script, evento, cwd=None):
     resultado = subprocess.run([sys.executable, str(HOOKS / script)], input=json.dumps(evento),
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, cwd=cwd)
     return json.loads(resultado.stdout)
 
 

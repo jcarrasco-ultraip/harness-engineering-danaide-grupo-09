@@ -34,7 +34,7 @@ NUNCA = [
 ]
 GIT = re.compile(r"(?:^|[/\\])git(?:\.exe)?$", re.I)
 SEPARADORES = frozenset(";&|()\n")
-PREFIJOS_SHELL = {"!", "{", "builtin", "command", "do", "elif", "else", "if", "then", "until", "while"}
+PREFIJOS_SHELL = {"!", "{", "builtin", "command", "do", "elif", "else", "if", "then", "time", "until", "while"}
 CAMBIOS_DIRECTORIO = {
     "cd", "chdir", "popd", "pushd", "sl", "pop-location", "push-location", "set-location",
 }
@@ -64,12 +64,18 @@ def invocaciones_push(comando, cwd):
     lexer.whitespace = " \t\r"
     if os.name == "nt":
         lexer.escape = ""
-    directorio_shell = Path(cwd or ".")
+    directorio_shell = Path(cwd) if cwd else None
     for separador, tokens in groupby(lexer, key=lambda token: bool(token) and set(token) <= SEPARADORES):
         if separador:
             continue
         segmento = list(tokens)
-        inicio = next((token.lower() for token in segmento if token.lower() not in PREFIJOS_SHELL), "")
+        prefijos = iter(token.lower() for token in segmento)
+        inicio = next(prefijos, "")
+        while inicio in PREFIJOS_SHELL:
+            prefijo = inicio
+            inicio = next(prefijos, "")
+            if prefijo == "time" and inicio == "-p":
+                inicio = next(prefijos, "")
         if inicio in CAMBIOS_DIRECTORIO:
             # El cambio se evalúa en el shell; una ruta relativa de Git tampoco fija el directorio.
             directorio_shell = None
