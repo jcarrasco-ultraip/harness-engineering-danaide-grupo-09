@@ -45,6 +45,9 @@ def test_fase_tachada_con_todos_los_tests_pasa(repo):
 
 
 @pytest.mark.parametrize("ejemplo", [
+    "- Ejemplo de sintaxis\n  - ```markdown\n    R1. Ejemplo\n    ```\n",
+    "- - ```markdown\n    R1. Ejemplo\n    ```\n",
+    "1. - Ejemplo de sintaxis\n     ```markdown\n     R1. Ejemplo\n     ```\n",
     "1. Ejemplo de sintaxis\n    ```markdown\n    R3. Ejemplo\n   ```\n",
     "- ~~~markdown\n  R3. Ejemplo\n  ~~~\n",
     "1. Ejemplo de sintaxis\n    ```markdown\n    R3. Ejemplo\n",

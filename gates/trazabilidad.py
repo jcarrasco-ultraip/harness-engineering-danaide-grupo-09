@@ -64,12 +64,17 @@ def fases(backlog):
             yield clave.group(0).upper(), m.group("marca").lower() == "x", enlaces, m.start("marca")
 
 
-def marcador_lista(contenido, sigue_parrafo):
-    if marcador := MARCADOR_LISTA.match(contenido):
+def sangrias_item(linea, base, sigue_parrafo):
+    """Devuelve las sangrías de los ítems que empiezan en esta línea."""
+    sangrias = []
+    while marcador := MARCADOR_LISTA.match(linea[base:]):
         numero = marcador["numero"]
-        if not (sigue_parrafo and numero and int(numero) != 1):
-            return marcador
-    return None
+        if sigue_parrafo and numero and int(numero) != 1:
+            break
+        base += marcador.end()
+        sangrias.append(base)
+        sigue_parrafo = False
+    return sangrias
 
 
 def lineas_markdown(texto):
@@ -108,12 +113,11 @@ def lineas_markdown(texto):
             if admite_codigo_indentado and contenido.startswith("    "):
                 yield ""
                 continue
-            marcador = marcador_lista(contenido, parrafo_abierto and anterior == base)
-            inicio = marcador.end() if marcador else 0
-            cerca = CERCA_MARKDOWN.match(contenido[inicio:])
+            nuevas = sangrias_item(expandida, base, parrafo_abierto and anterior == base)
+            inicio = nuevas[-1] if nuevas else base
+            cerca = CERCA_MARKDOWN.match(expandida[inicio:])
             if cerca and (cerca[1].startswith("~") or "`" not in cerca[2]):
-                if marcador:
-                    sangrias_lista.append(base + inicio)
+                sangrias_lista.extend(nuevas)
                 cerca_abierta = cerca[1]
                 admite_codigo_indentado = True
                 parrafo_abierto = False
@@ -134,14 +138,18 @@ def lineas_markdown(texto):
                 linea = linea[inicio.end():]
                 comentario_abierto = True
         visible = "".join(visibles)
-        contenido = visible.expandtabs(4)[sangrias_lista[-1]:]
+        expandida = visible.expandtabs(4)
+        base = sangrias_lista[-1]
+        contenido = expandida[base:]
         cierra_setext = parrafo_abierto and anterior == sangrias_lista[-1] and SUBRAYADO_SETEXT.fullmatch(contenido)
         separador = SEPARADOR_HORIZONTAL.fullmatch(contenido)
         sigue_parrafo = parrafo_abierto and anterior == sangrias_lista[-1]
-        if not (cierra_setext or separador) and (marcador := marcador_lista(contenido, sigue_parrafo)):
-            sangrias_lista.append(sangrias_lista[-1] + marcador.end())
-            contenido = contenido[marcador.end():]
-            item_vacio = not contenido.strip()
+        if not (cierra_setext or separador):
+            nuevas = sangrias_item(expandida, base, sigue_parrafo)
+            if nuevas:
+                sangrias_lista.extend(nuevas)
+                contenido = expandida[nuevas[-1]:]
+                item_vacio = not contenido.strip()
         termina_bloque = cierra_setext or separador or TITULO_ATX.match(contenido)
         admite_codigo_indentado = not contenido.strip() or bool(termina_bloque)
         parrafo_abierto = not admite_codigo_indentado and not CITA_MARKDOWN.match(contenido)
