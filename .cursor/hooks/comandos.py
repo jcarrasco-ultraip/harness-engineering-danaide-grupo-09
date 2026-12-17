@@ -34,6 +34,10 @@ NUNCA = [
 ]
 GIT = re.compile(r"(?:^|[/\\])git(?:\.exe)?$", re.I)
 SEPARADORES = frozenset(";&|()\n")
+PREFIJOS_SHELL = {"!", "{", "builtin", "command", "do", "elif", "else", "if", "then", "until", "while"}
+CAMBIOS_DIRECTORIO = {
+    "cd", "chdir", "popd", "pushd", "sl", "pop-location", "push-location", "set-location",
+}
 RAMAS_PROTEGIDAS = {"main", "master"}
 DESTINO_INCIERTO = "push sin destino verificable: indicá el remoto y un refspec de rama concreto"
 
@@ -60,24 +64,33 @@ def invocaciones_push(comando, cwd):
     lexer.whitespace = " \t\r"
     if os.name == "nt":
         lexer.escape = ""
+    directorio_shell = Path(cwd or ".")
     for separador, tokens in groupby(lexer, key=lambda token: bool(token) and set(token) <= SEPARADORES):
         if separador:
             continue
         segmento = list(tokens)
+        inicio = next((token.lower() for token in segmento if token.lower() not in PREFIJOS_SHELL), "")
+        if inicio in CAMBIOS_DIRECTORIO:
+            # El cambio se evalúa en el shell; una ruta relativa de Git tampoco fija el directorio.
+            directorio_shell = None
         for indice, token in enumerate(segmento):
             if not GIT.search(token):
                 continue
             argumentos = iter(segmento[indice + 1:])
-            directorio = Path(cwd or ".")
+            directorio = directorio_shell
             cambia_config = False
             for argumento in argumentos:
                 if argumento == "push":
                     yield list(argumentos), directorio, cambia_config
                     break
-                if argumento == "-C":
-                    directorio /= next(argumentos, "")
-                elif argumento.startswith("-C"):
-                    directorio /= argumento[2:]
+                if argumento.startswith("-C"):
+                    ruta = next(argumentos, "") if argumento == "-C" else argumento[2:]
+                    if any(caracter in ruta for caracter in "$`") or (os.name == "nt" and "%" in ruta):
+                        directorio = None
+                    elif Path(ruta).is_absolute():
+                        directorio = Path(ruta)
+                    elif directorio is not None:
+                        directorio /= ruta
                 elif argumento.startswith("-"):
                     cambia_config = True
                     if argumento in {"-c", "--config-env", "--git-dir", "--work-tree", "--namespace"}:
@@ -141,7 +154,10 @@ def destino_push(argumentos, rama, cwd, cambia_config):
                 destino = rama_destino
         destinos.append(destino)
 
-    if usa_rama_actual or "HEAD" in destinos:
+    consulta_rama = usa_rama_actual or "HEAD" in destinos
+    if cwd is None and (implicitos or consulta_rama):
+        return DESTINO_INCIERTO
+    if consulta_rama:
         if rama is None:
             rama = rama_actual(cwd)
         if not rama:

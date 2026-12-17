@@ -106,7 +106,12 @@ class CierreTest(unittest.TestCase):
         self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
 
     def test_el_spec_enlazado_prevalece_sobre_otro_encabezado(self):
-        self.spec.write_text('# Asignación\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
+        self.spec.write_text(
+            '# Asignación\nDepende de MDA-1.\n\n## Contexto\n'
+            'Un ejemplo de metadatos:\n```markdown\n**Fase:** MDA-1\n```\n'
+            '\n## Criterios\n- **R1.** Uno\n- **R2.** Dos\n',
+            encoding='utf-8',
+        )
         alternativo = self.root / 'specs' / '003' / 'spec.md'
         alternativo.parent.mkdir()
         alternativo.write_text('# MDA-2\n- **R1.** Uno\n', encoding='utf-8')
@@ -118,6 +123,22 @@ class CierreTest(unittest.TestCase):
                 self.assertIn('sin test aprobado: R2', self.verificar('def test_r1_ok(): pass\n', False))
                 self.verificar('def test_r1_r2_ok(): pass\n', True)
                 self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_ambos_rechazan_un_spec_enlazado_de_otra_fase(self):
+        ajeno = self.root / 'specs' / '001' / 'spec.md'
+        ajeno.parent.mkdir()
+        self.escribir_tests('mda_2/test_demo.py', 'def test_r1_ok(): pass\n')
+        for declaracion in ('# MDA-1 — Crear', '# 001 — Crear\n\n**Fase:** [MDA-1](../backlog.md).'):
+            ajeno.write_text(f'{declaracion}\n\n- **R1.** Uno\n', encoding='utf-8')
+            for marca in (' ', 'x'):
+                with self.subTest(declaracion=declaracion, marca=marca):
+                    casilla = f'- [{marca}] MDA-2 Asignar [Spec](001/spec.md)\n'
+                    self.backlog.write_text(casilla, encoding='utf-8')
+                    if marca == ' ':
+                        self.assertIn('001/spec.md, que declara MDA-1', self.verificar(None, False))
+                        self.assertEqual(self.backlog.read_text(encoding='utf-8'), casilla)
+                    else:
+                        self.assertIn('001/spec.md, que declara MDA-1', self.verificar_gate(1))
 
     def test_sin_enlace_ambos_rechazan_specs_ambiguos(self):
         alternativo = self.root / 'specs' / '003' / 'spec.md'

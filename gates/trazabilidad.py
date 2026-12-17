@@ -26,6 +26,13 @@ FASE = re.compile(
     re.M,
 )
 CLAVE = re.compile(r"(?<![\w-])MDA-\d+(?!\d)", re.I)
+DECLARACION_FASE = re.compile(
+    r"^[ \t]*(?:#[ \t]+(?:\d+[ \t]*[-–—.:][ \t]*)?"
+    r"|(?:\*\*)?Fase(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*\[?)"
+    rf"({CLAVE.pattern})",
+    re.I | re.M,
+)
+SECCION_SPEC = re.compile(r"^#{2,6}[ \t]+", re.M)
 LINK_SPEC = re.compile(r"\]\(([^)\n]*spec\.md)\)")
 CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
 TEST_POR_NOMBRE = re.compile(r"test((?:_[rR]\d+)+)(?:_|$)")
@@ -54,6 +61,11 @@ def spec_de(clave, enlaces):
     if enlaces:
         ruta = (BACKLOG.parent / enlaces[0]).resolve()
         if ruta.is_file():
+            texto = ruta.read_text(encoding="utf-8", errors="ignore")
+            encabezado = SECCION_SPEC.split(texto, maxsplit=1)[0]
+            ajenas = {declarada.upper() for declarada in DECLARACION_FASE.findall(encabezado)} - {clave}
+            if ajenas:
+                raise ValueError(f"{clave} enlaza {enlaces[0]}, que declara {', '.join(sorted(ajenas))}")
             return ruta
     propia = re.compile(rf"(?<![\w-]){clave}(?!\d)", re.I)
     candidatos = []

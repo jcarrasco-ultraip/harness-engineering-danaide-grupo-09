@@ -80,6 +80,28 @@ def test_push_por_stdin_verifica_checkout_y_mapeo_del_remoto(tmp_path):
     assert correr("comandos.py", evento)["permission"] == "ask"
 
 
+@pytest.mark.parametrize(("comando", "permiso"), [
+    ("cd ../estable && git push --dry-run origin", "deny"),
+    ("cd ../estable; git -C . push origin HEAD", "deny"),
+    ("cd ../estable\ngit push origin feature", "deny"),
+    ("pushd ../estable && git push origin", "deny"),
+    ("cd ../estable && git push origin HEAD:refs/heads/main", "deny"),
+    ("cd ../estable && git push origin HEAD:refs/heads/feature", "ask"),
+    ('cd ../estable && git -C "{trabajo}" push origin', "ask"),
+    ("git status && git push origin", "ask"),
+    ("echo cd ../estable && git push origin", "ask"),
+])
+def test_push_compuesto_por_stdin_verifica_el_directorio_efectivo(tmp_path, comando, permiso):
+    trabajo = tmp_path / "trabajo"
+    estable = tmp_path / "estable"
+    for repo, rama in ((trabajo, "feature"), (estable, "main")):
+        subprocess.run(["git", "init", "-q", "-b", rama, str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "push.default", "current"], check=True)
+
+    evento = {"command": comando.format(trabajo=trabajo), "cwd": str(trabajo)}
+    assert correr("comandos.py", evento)["permission"] == permiso
+
+
 @pytest.mark.parametrize(("ruta", "permiso"), [
     (".env.test.local", "deny"),
     (".env.example.local", "deny"),
