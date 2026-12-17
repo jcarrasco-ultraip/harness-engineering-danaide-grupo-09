@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import eval_spec  # noqa: E402
 
@@ -59,6 +61,17 @@ def test_detecta_stack_junto_a_un_codigo_de_estado():
     texto = BUENO.replace("guardarlo.", "guardarlo en PostgreSQL y devolver `201`.")
     ok, detalle = resultado(texto, "stack")
     assert not ok and detalle == "PostgreSQL"
+
+
+@pytest.mark.parametrize("ejemplo", [
+    "<!-- PostgreSQL -->",
+    "```text\nPostgreSQL\n```",
+    "1. Ejemplo\n    ```text\n    PostgreSQL\n    ```",
+])
+def test_eval_no_penaliza_stack_en_ejemplos_ni_comentarios(ejemplo):
+    texto = f"{BUENO}\n{ejemplo}\n"
+    assert resultado(texto, "stack")[0]
+    assert eval_spec.evaluar(texto)[0] == 100
 
 
 def test_acepta_el_formato_y_los_estados_observables_de_la_api():

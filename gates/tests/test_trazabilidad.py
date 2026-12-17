@@ -44,6 +44,22 @@ def test_fase_tachada_con_todos_los_tests_pasa(repo):
     assert trazabilidad.main() == 0
 
 
+@pytest.mark.parametrize("ejemplo", [
+    "1. Ejemplo de sintaxis\n    ```markdown\n    R3. Ejemplo\n   ```\n",
+    "- ~~~markdown\n  R3. Ejemplo\n  ~~~\n",
+    "1. Ejemplo de sintaxis\n    ```markdown\n    R3. Ejemplo\n",
+])
+def test_fase_tachada_ignora_cercas_en_listas(repo, ejemplo):
+    spec = repo / "specs/001-tickets/spec.md"
+    antes, despues = SPEC.split("- **R2.", maxsplit=1)
+    spec.write_text(f"{antes}\n{ejemplo}\n- **R2.{despues}", encoding="utf-8")
+    backlog(repo, "x")
+    (repo / "tests/test_tickets.py").write_text("def test_r1_r2_tickets():\n    pass\n", encoding="utf-8")
+
+    assert trazabilidad.criterios_del_spec(spec) == {1, 2}
+    assert trazabilidad.main() == 0
+
+
 @pytest.mark.parametrize(("criterios", "problema"), [
     ("", "no hay criterios R<n>"),
     ("- **R1.** Crear\n- **R1.** Avisar\n", "identificadores de criterio repetidos: R1"),

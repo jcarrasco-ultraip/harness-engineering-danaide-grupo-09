@@ -109,7 +109,7 @@ def evaluar(texto):
     preguntas = bool(SECCION_PREGUNTAS.search(visible))
     resultados.append(("fuera", fuera, "presente" if fuera else "falta"))
     resultados.append(("preguntas", preguntas, "presente" if preguntas else "falta"))
-    stack = menciones_de_stack(texto)
+    stack = menciones_de_stack(visible)
     resultados.append(("stack", not stack, ", ".join(stack) if stack else "nada"))
 
     pesos = {cid: peso for cid, _, peso in CHEQUEOS}
