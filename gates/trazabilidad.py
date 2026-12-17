@@ -7,7 +7,7 @@ Busca en tests/mda_<n>/ según la clave MDA-<n>; para MDA-1 incluye los archivos
 Si falta alguno, sale con 1: la casilla dice «terminado» y los tests no.
 Las fases sin tachar no frenan: se informa su cobertura como aviso.
 
-CI inspecciona los nombres de funciones de módulo y métodos de clases Test*.
+CI inspecciona funciones de módulo y métodos de clases Test* y unittest.TestCase.
 La suite comprueba qué pruebas se ejecutan. La revisión comprueba qué cubre cada una.
 """
 import ast
@@ -216,13 +216,34 @@ def tests_definidos(archivo):
     """Identifica cada test por su clase (si la tiene) y su nombre."""
     modulo = ast.parse(archivo.read_bytes(), filename=str(archivo))
     tipos_funcion = (ast.FunctionDef, ast.AsyncFunctionDef)
+    nombres_unittest = set()
+    nombres_testcase = set()
     for nodo in modulo.body:
-        if isinstance(nodo, tipos_funcion):
+        if isinstance(nodo, ast.Import):
+            nombres_unittest.update(alias.asname or alias.name for alias in nodo.names if alias.name == "unittest")
+        elif isinstance(nodo, ast.ImportFrom) and nodo.level == 0 and nodo.module in {"unittest", "unittest.case"}:
+            nombres_testcase.update(alias.asname or alias.name for alias in nodo.names if alias.name == "TestCase")
+        elif isinstance(nodo, tipos_funcion):
             yield None, nodo.name
-        elif isinstance(nodo, ast.ClassDef) and nodo.name.startswith("Test"):
+        elif isinstance(nodo, ast.ClassDef):
+            if any(es_testcase(base, nombres_unittest, nombres_testcase) for base in nodo.bases):
+                nombres_testcase.add(nodo.name)
+            if not (nodo.name.startswith("Test") or nodo.name in nombres_testcase):
+                continue
             for metodo in nodo.body:
                 if isinstance(metodo, tipos_funcion):
                     yield nodo.name, metodo.name
+
+
+def es_testcase(base, nombres_unittest, nombres_testcase):
+    if isinstance(base, ast.Name):
+        return base.id in nombres_testcase
+    return (
+        isinstance(base, ast.Attribute)
+        and base.attr == "TestCase"
+        and isinstance(base.value, ast.Name)
+        and base.value.id in nombres_unittest
+    )
 
 
 def criterios_del_test(nombre):

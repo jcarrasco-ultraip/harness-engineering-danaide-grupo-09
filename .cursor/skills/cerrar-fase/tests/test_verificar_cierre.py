@@ -84,14 +84,36 @@ class CierreTest(unittest.TestCase):
         self.assertIn('sin test aprobado: R1', salida)
 
     def test_aprobado_homonimo_fuera_del_ambito_del_gate_no_acredita_el_omitido(self):
+        (self.root / 'pytest.ini').write_text('[pytest]\npython_classes = Test* CasoExterno\n', encoding='utf-8')
         salida = self.verificar(
-            'import pytest\nimport unittest\n'
+            'import pytest\n'
             'class TestAsignacion:\n    @pytest.mark.skip(reason="no")\n    def test_r1_ok(self): pass\n'
-            'class CasoUnittest(unittest.TestCase):\n    def test_r1_ok(self): pass\n'
+            'class CasoExterno:\n    def test_r1_ok(self): pass\n'
             'def test_r2_ok(): pass\n',
             False,
         )
         self.assertIn('sin test aprobado: R1', salida)
+
+    def test_unittest_aprobado_acredita_criterios_en_el_cierre_y_el_gate(self):
+        self.verificar(
+            'import unittest\n'
+            'from unittest import TestCase as Caso\n'
+            'class AsignacionTests(unittest.TestCase):\n    def test_r1_ok(self): pass\n'
+            'class RespuestaTests(Caso):\n    def test_r2_ok(self): pass\n',
+            True,
+        )
+        self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_unittest_omitido_no_acredita_el_criterio(self):
+        salida = self.verificar(
+            'import unittest as ut\n'
+            'class AsignacionTests(ut.TestCase):\n'
+            '    def test_r1_ok(self): pass\n'
+            '    @ut.skip("pendiente")\n'
+            '    def test_r2_ok(self): pass\n',
+            False,
+        )
+        self.assertIn('sin test aprobado: R2', salida)
 
     def test_aprobado_combinado_parametrizado_coincide_con_el_gate(self):
         (self.root / 'pytest.ini').write_text(

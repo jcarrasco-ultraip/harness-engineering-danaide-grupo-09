@@ -24,7 +24,8 @@ no sustituyen los permisos ni el aislamiento del entorno y solo cubren los event
 
 El gate de trazabilidad busca los tests de cada historia `MDA-<n>` en `tests/mda_<n>/` y sus
 subcarpetas. Para MDA-1 también lee los archivos `test_*.py` directamente en `tests/`.
-El chequeo estático cuenta las funciones de módulo y los métodos de clases `Test*`.
+El chequeo estático cuenta las funciones de módulo y los métodos de clases `Test*` y
+de clases que heredan de `unittest.TestCase` en el módulo.
 En la revisión del PR, comprobar que cada test cubra su criterio. La eval comprueba señales de forma,
 no garantiza calidad. Gitleaks ayuda a detectar posibles secretos, pero no garantiza encontrarlos todos.
 Para bloquear el merge, exigir el check correspondiente en la configuración del repositorio.
