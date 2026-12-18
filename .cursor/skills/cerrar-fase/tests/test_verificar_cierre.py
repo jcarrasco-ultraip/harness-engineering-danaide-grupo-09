@@ -165,6 +165,46 @@ class CierreTest(unittest.TestCase):
         self.backlog.write_text(casilla.replace('[ ]', '[x]'), encoding='utf-8')
         self.assertIn('más de un enlace', self.verificar_gate(1))
 
+    def test_ambos_validan_enlaces_en_negrita_y_sublistas(self):
+        ajeno = self.root / 'specs' / '001' / 'spec.md'
+        ajeno.parent.mkdir()
+        ajeno.write_text('# MDA-1 — Crear\n\n- **R1.** Uno\n', encoding='utf-8')
+        self.escribir_tests('mda_2/test_demo.py', 'def test_r1_r2_ok(): pass\n')
+        esperado = 'MDA-2 enlaza 001/spec.md, que declara MDA-1'
+        for formato in (' **[Spec]({ruta})**', '\n  - [Spec]({ruta})', '\n  - Referencias\n    - **[Spec]({ruta})**'):
+            incorrecta = f'- [ ] MDA-2 Ensayo{formato.format(ruta="001/spec.md")}\n'
+            with self.subTest(formato=formato, control='cierre'):
+                self.backlog.write_text(incorrecta, encoding='utf-8')
+                self.assertIn(esperado, self.verificar(None, False))
+                self.assertEqual(self.backlog.read_text(encoding='utf-8'), incorrecta)
+            with self.subTest(formato=formato, control='gate'):
+                self.backlog.write_text(incorrecta.replace('[ ]', '[x]'), encoding='utf-8')
+                self.assertIn(esperado, self.verificar_gate(1))
+            with self.subTest(formato=formato, control='enlace correcto'):
+                correcta = f'- [ ] MDA-2 Ensayo{formato.format(ruta="002/spec.md")}\n'
+                self.backlog.write_text(correcta, encoding='utf-8')
+                self.verificar(None, True)
+                self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_enlaces_en_sublistas_respetan_el_limite_de_la_fase_hija(self):
+        hija = self.root / 'specs' / '003' / 'spec.md'
+        hija.parent.mkdir()
+        hija.write_text('# MDA-3 — Cerrar\n\n- **R1.** Uno\n', encoding='utf-8')
+        self.escribir_tests('mda_3/test_fase_hija.py', 'def test_r1_ok(): pass\n')
+        contenido = (
+            '- [ ] MDA-2 Ensayo\n'
+            '  - Referencias\n'
+            '    - **[Spec](002/spec.md)** ![Imagen con [Otro spec](001/spec.md)](vista.png)\n'
+            '    - [x] MDA-3 Fase hija\n'
+            '      - **[Spec](003/spec.md)**\n'
+        )
+        self.backlog.write_text(contenido, encoding='utf-8')
+        self.verificar('def test_r1_r2_ok(): pass\n', True)
+        self.assertEqual(self.backlog.read_text(encoding='utf-8'), contenido.replace('[ ] MDA-2', '[x] MDA-2'))
+        salida = self.verificar_gate(0)
+        self.assertIn('MDA-2: tachada, 2 criterios con test.', salida)
+        self.assertIn('MDA-3: tachada, 1 criterios con test.', salida)
+
     def test_ambos_rechazan_un_spec_enlazado_de_otra_fase(self):
         ajeno = self.root / 'specs' / '001' / 'spec.md'
         ajeno.parent.mkdir()

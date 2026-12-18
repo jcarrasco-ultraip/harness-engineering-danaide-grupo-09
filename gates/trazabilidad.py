@@ -52,15 +52,32 @@ def items_de_listas(nodos):
             yield from items_de_listas(nodo.children)
 
 
-def enlaces_del_item(item):
+def fase_del_item(item, lineas):
+    marca = MARCA_FASE.match(lineas[item.map[0]])
+    if marca and item.children and item.children[0].type == "paragraph":
+        titulo = texto_en_linea(item.children[0]).split("\n", 1)[0]
+        if clave := CLAVE.search(titulo):
+            return clave[0].upper(), marca
+    return None
+
+
+def enlaces_del_item(item, lineas):
     for bloque in item.children:
+        if bloque.type in {"bullet_list", "ordered_list"}:
+            for hijo in bloque.children:
+                # Una fase anidada se valida por separado, con sus propios enlaces.
+                if fase_del_item(hijo, lineas) is None:
+                    yield from enlaces_del_item(hijo, lineas)
+            continue
         if bloque.type not in {"paragraph", "heading"}:
             continue
-        for nodo in bloque.children[0].children:
-            if nodo.type != "link":
+        # El formato en línea comparte el flujo de tokens. El texto alternativo
+        # de una imagen queda dentro del token de la imagen, fuera de este flujo.
+        for token in bloque.children[0].token.children:
+            if token.type != "link_open":
                 continue
             try:
-                destino = urlsplit(nodo.attrs["href"])
+                destino = urlsplit(token.attrs["href"])
             except ValueError:
                 continue
             ruta = unquote(destino.path)
@@ -74,15 +91,10 @@ def fases(backlog):
     lineas = re.split(r"(?<=\n)|(?<=\r)(?!\n)", backlog)
     posiciones = list(accumulate(map(len, lineas), initial=0))
     for item in items_de_listas(documento(backlog).children):
-        numero = item.map[0]
-        marca = MARCA_FASE.match(lineas[numero])
-        if not marca or item.children[0].type != "paragraph":
-            continue
-        titulo = texto_en_linea(item.children[0]).split("\n", 1)[0]
-        clave = CLAVE.search(titulo)
-        if clave:
-            enlaces = list(dict.fromkeys(enlaces_del_item(item)))
-            yield clave[0].upper(), marca["marca"].lower() == "x", enlaces, posiciones[numero] + marca.start("marca")
+        if fase := fase_del_item(item, lineas):
+            clave, marca = fase
+            enlaces = list(dict.fromkeys(enlaces_del_item(item, lineas)))
+            yield clave, marca["marca"].lower() == "x", enlaces, posiciones[item.map[0]] + marca.start("marca")
 
 
 def fases_declaradas(spec):
