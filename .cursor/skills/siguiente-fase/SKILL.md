@@ -14,12 +14,11 @@ spec está escrito y el equipo lo revisó.
 
 ## Pasos
 
-1. **Fase.** Leer `specs/backlog.md`. La fase es la primera casilla sin marcar (`- [ ]`). Anotar su
-   historia `MDA-n` y su título. Si la fase anterior tiene una rama abierta sin mergear, avisar y
-   frenar.
-2. **Historia.** Leer la historia `MDA-n`:
-   - si está conectado el MCP de GitHub, leer el issue cuyo título empieza con `MDA-n`;
-   - si no, leer la sección «Historias cargadas en Jira» del `README.md`.
+1. **Fase.** Leer `specs/backlog.md`. La fase es la primera casilla sin marcar (`- [ ]`). Anotar
+   el número de fase `NNN` que figura en la casilla, con sus ceros iniciales, la clave de la historia
+   `MDA-n` y su título. Si la fase anterior tiene una rama abierta sin mergear, avisar y frenar.
+2. **Historia.** Abrir el enlace «Historia» de la casilla y leer la historia correspondiente a
+   `MDA-n`.
 3. **Rama.** Desde la rama base del grupo (normalmente `main`, actualizada con `git pull`):
    `git switch -c MDA-n-<slug>` (slug corto en minúsculas, con guiones). Si no está claro cuál es la
    rama base, preguntar.
@@ -28,8 +27,8 @@ spec está escrito y el equipo lo revisó.
 5. **Entrevista.** Hacer **una pregunta por vez**, como máximo cinco, solo sobre lo que la historia
    no resuelve. Las preguntas de stack van a la constitución y las de diseño técnico van al plan:
    no se preguntan acá.
-6. **Spec.** Escribir `specs/NNN-<slug>/spec.md` (NNN = siguiente número libre en `specs/`) con
-   esta estructura:
+6. **Spec.** Escribir `specs/NNN-<slug>/spec.md` con el número `NNN` anotado en el paso 1.
+   Por ejemplo, la fase `008` usa `specs/008-<slug>/spec.md`. Usar esta estructura:
 
    ```markdown
    # MDA-n — <título>
