@@ -1,0 +1,8 @@
+# Lo que Cursor no indexa ni le muestra al agente. Complementa el hook contexto.py: el ignore saca
+# los archivos del índice; el hook frena la lectura aunque alguien los nombre.
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key

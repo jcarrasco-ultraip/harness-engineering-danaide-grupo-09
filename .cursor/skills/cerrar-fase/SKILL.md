@@ -12,6 +12,9 @@ de revisar.
 > Ajustar al repo del grupo: el comando y la carpeta de tests van en `COMANDO_TESTS` y
 > `CARPETA_TESTS`, al principio de `verificar_cierre.py` (con Docker, ahí va el comando del compose).
 
+Instalá el parser CommonMark con `python -m pip install -r requirements-harness.txt`
+en el entorno que ejecutará el verificador.
+
 ## Pasos
 
 1. **Fase.** Sacar la historia `MDA-n` del nombre de la rama y buscar su spec en
