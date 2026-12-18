@@ -27,6 +27,24 @@ Martín ya cargó estas historias. Las claves son las de Jira; el número no es 
 - **MDA-6** SLA vencido: marcar el ticket y escalarlo.
 - **MDA-7** Reportes para operaciones: abiertos por nivel y cumplimiento de SLA.
 
+## Historias definidas en el repositorio
+
+Las claves MDA-8 y MDA-9 identifican las historias que el grupo separó para
+registrar las fechas necesarias para el SLA.
+
+### MDA-8 — Primera respuesta al cliente
+
+Como agente de soporte, quiero registrar la primera respuesta visible para el
+cliente y su fecha en un ticket existente, incluso si sigue sin asignar, para que
+el SLA pueda medir el tiempo de primera respuesta. Esta historia precede al resto
+del flujo de asignación y respuestas de MDA-2.
+
+### MDA-9 — Cierre básico para el SLA de resolución
+
+Como agente de soporte, quiero cerrar un ticket abierto y registrar su fecha de
+cierre para que el SLA pueda medir el tiempo de resolución. Esta historia precede
+a las reglas adicionales de cierre de MDA-3.
+
 ## Cómo arranca cada grupo
 
 Cada grupo trabaja en su propio fork de este repo. Este repo queda con el punto de partida y para

@@ -5,8 +5,7 @@ Se toma la primera casilla sin marcar del tramo activo y se prepara su spec ante
 de implementar. La casilla se marca cuando el merge del PR cierra la fase, según
 la [constitución](../constitution.md).
 
-Las historias con clave asignada se enlazan a su sección en el README porque
-todavía no hay URLs de Jira disponibles.
+Las historias se enlazan a su sección en el README.
 
 ## Tramo activo hasta MDA-6
 
@@ -21,14 +20,16 @@ todavía no hay URLs de Jira disponibles.
   el 11 de diciembre de 2026. Ver la
   [regularización excepcional del cierre](001-tickets/tasks.md#regularización-excepcional-del-cierre).
 
-- [ ] **008 — Primera respuesta al cliente (clave por asignar).**
+- [ ] **008 — MDA-8: Primera respuesta al cliente.**
+  [Historia](../README.md#mda-8--primera-respuesta-al-cliente).
   Recorte de MDA-2. Permitir que soporte registre en un ticket existente la
   primera respuesta visible para el cliente y su fecha, incluso si el ticket
   todavía está sin asignar.
   Antes del spec: definir qué respuesta cuenta para el SLA y qué agentes pueden
   registrarla.
 
-- [ ] **009 — Cierre básico para el SLA de resolución (clave por asignar).**
+- [ ] **009 — MDA-9: Cierre básico para el SLA de resolución.**
+  [Historia](../README.md#mda-9--cierre-básico-para-el-sla-de-resolución).
   Recorte de MDA-3. Permitir que soporte cierre un ticket abierto y registre la
   fecha de cierre como fecha de resolución para el SLA.
   Antes del spec: definir qué agentes pueden cerrar el ticket y validar la
