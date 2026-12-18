@@ -10,6 +10,7 @@ Va con failClosed: true en hooks.json: si este script se rompe, Cursor frena el 
 dejarlo pasar. Por eso, ante un error propio, responde deny y lo explica.
 """
 import argparse
+from io import StringIO
 from itertools import groupby
 import json
 import os
@@ -71,8 +72,18 @@ def rama_actual(cwd):
     return resultado.stdout.strip()
 
 
+class EntradaShell(StringIO):
+    def readline(self, size=-1):
+        linea = super().readline(size)
+        if linea.endswith("\n"):
+            # shlex lee el comentario con readline. El salto separa comandos.
+            self.seek(self.tell() - 1)
+            return linea[:-1]
+        return linea
+
+
 def invocaciones_push(comando, cwd, powershell=False):
-    lexer = shlex.shlex(comando, posix=True, punctuation_chars=";&|()\n")
+    lexer = shlex.shlex(EntradaShell(comando), posix=True, punctuation_chars=";&|()\n")
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"
     if powershell or os.name == "nt":

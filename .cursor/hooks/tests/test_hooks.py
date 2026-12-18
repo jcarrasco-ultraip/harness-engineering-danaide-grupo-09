@@ -123,6 +123,12 @@ def test_push_compuesto_por_stdin_verifica_el_directorio_efectivo(tmp_path, coma
 
 
 @pytest.mark.parametrize(("comando", "permiso"), [
+    pytest.param("git status # comprobar rama\ngit push --dry-run origin HEAD:main", "deny", id="comentario-explicito"),
+    pytest.param(
+        "git status # comprobar rama\ngit switch main\ngit push --dry-run origin", "deny", id="comentario-implicito",
+    ),
+    pytest.param("git status # comprobar rama\ngit push origin HEAD:feature", "ask", id="comentario-rama-de-trabajo"),
+    pytest.param('echo "# comprobar rama"; git push origin HEAD:feature', "ask", id="numeral-entre-comillas"),
     ("git switch main && git push --dry-run origin", "deny"),
     ("git -C . checkout main && git push origin HEAD", "deny"),
     ("git checkout --detach main && git push origin HEAD", "deny"),
