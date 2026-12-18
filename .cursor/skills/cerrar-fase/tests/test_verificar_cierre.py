@@ -127,9 +127,9 @@ class CierreTest(unittest.TestCase):
         self.verificar(None, True)
         self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
 
-    def test_el_spec_enlazado_prevalece_sobre_otro_encabezado(self):
+    def test_el_spec_enlazado_de_la_fase_prevalece_sobre_otro_encabezado(self):
         self.spec.write_text(
-            '# Asignación\nDepende de MDA-1.\n\n## Contexto\n'
+            '# Asignación\n\n**Fase:** **MDA-2**\n\nDepende de MDA-1.\n\n## Contexto\n'
             'Un ejemplo de metadatos:\n```markdown\n**Fase:** MDA-1\n```\n'
             '\n## Criterios\n- **R1.** Uno\n- **R2.** Dos\n',
             encoding='utf-8',
@@ -183,6 +183,43 @@ class CierreTest(unittest.TestCase):
                         self.assertEqual(self.backlog.read_text(encoding='utf-8'), casilla)
                     else:
                         self.assertIn('001/spec.md, que declara MDA-1', self.verificar_gate(1))
+
+    def test_ambos_rechazan_un_spec_enlazado_sin_identidad(self):
+        ajeno = self.root / 'specs' / '001' / 'spec.md'
+        ajeno.parent.mkdir()
+        ajeno.write_text('# Crear tickets\n\n- **R1.** Crear\n', encoding='utf-8')
+        self.escribir_tests('mda_2/test_demo.py', 'def test_r1_asignar(): pass\n')
+        casilla = '- [ ] MDA-2 Asignar [Spec](001/spec.md)\n'
+        diagnostico = 'MDA-2 enlaza 001/spec.md, que no declara una fase'
+        sugerencia = 'Revisá el enlace a 002/spec.md'
+
+        with self.subTest(control='cierre'):
+            self.backlog.write_text(casilla, encoding='utf-8')
+            salida = self.verificar(None, False)
+            self.assertIn(diagnostico, salida)
+            self.assertIn(sugerencia, salida)
+            self.assertEqual(self.backlog.read_text(encoding='utf-8'), casilla)
+
+        with self.subTest(control='gate'):
+            self.backlog.write_text(casilla.replace('[ ]', '[x]'), encoding='utf-8')
+            salida = self.verificar_gate(1)
+            self.assertIn(diagnostico, salida)
+            self.assertIn(sugerencia, salida)
+
+        casilla_correcta = casilla.replace('001/spec.md', '002/spec.md')
+        self.backlog.write_text(casilla_correcta, encoding='utf-8')
+        self.assertIn('sin test aprobado: R2', self.verificar(None, False))
+        self.backlog.write_text(casilla_correcta.replace('[ ]', '[x]'), encoding='utf-8')
+        self.assertIn('le faltan tests: R2', self.verificar_gate(1))
+
+    def test_ambos_rechazan_un_spec_sin_identidad_aunque_no_haya_alternativa(self):
+        self.spec.write_text('# Asignar tickets\n\n- **R1.** Asignar\n', encoding='utf-8')
+        casilla = '- [ ] MDA-2 Asignar [Spec](002/spec.md)\n'
+        self.backlog.write_text(casilla, encoding='utf-8')
+        diagnostico = 'MDA-2 enlaza 002/spec.md, que no declara una fase'
+        self.assertIn(diagnostico, self.verificar('def test_r1_asignar(): pass\n', False))
+        self.backlog.write_text(casilla.replace('[ ]', '[x]'), encoding='utf-8')
+        self.assertIn(diagnostico, self.verificar_gate(1))
 
     def test_sin_enlace_ambos_rechazan_specs_ambiguos(self):
         alternativo = self.root / 'specs' / '003' / 'spec.md'

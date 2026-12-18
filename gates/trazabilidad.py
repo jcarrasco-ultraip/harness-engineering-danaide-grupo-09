@@ -180,19 +180,24 @@ def fases_declaradas(spec):
 
 
 def spec_de(clave, enlaces):
-    """Usa el enlace del backlog o busca un único encabezado con la clave de fase."""
+    """Valida la fase del spec enlazado o busca un único spec cuando falta el enlace o su destino."""
     if len(enlaces) > 1:
         raise ValueError(f"{clave} tiene más de un enlace a spec.md en el backlog")
+    problema_enlace = None
     if enlaces:
         ruta = (BACKLOG.parent / enlaces[0]).resolve()
         if ruta.is_file():
             try:
-                ajenas = fases_declaradas(ruta) - {clave}
+                declaraciones = fases_declaradas(ruta)
             except UnicodeDecodeError as exc:
                 raise ValueError(f"{clave} enlaza {enlaces[0]}, que no está codificado en UTF-8") from exc
+            if declaraciones == {clave}:
+                return ruta
+            ajenas = declaraciones - {clave}
             if ajenas:
-                raise ValueError(f"{clave} enlaza {enlaces[0]}, que declara {', '.join(sorted(ajenas))}")
-            return ruta
+                problema_enlace = f"{clave} enlaza {enlaces[0]}, que declara {', '.join(sorted(ajenas))}"
+            else:
+                problema_enlace = f"{clave} enlaza {enlaces[0]}, que no declara una fase"
     candidatos = []
     for spec in BACKLOG.parent.glob("*/spec.md"):
         try:
@@ -201,6 +206,11 @@ def spec_de(clave, enlaces):
             continue
         if declaraciones == {clave}:
             candidatos.append(spec)
+    if problema_enlace:
+        if len(candidatos) == 1:
+            sugerencia = candidatos[0].relative_to(BACKLOG.parent).as_posix()
+            problema_enlace += f". Revisá el enlace a {sugerencia}"
+        raise ValueError(problema_enlace)
     if len(candidatos) > 1:
         raise ValueError(f"se esperaba un spec de {clave}; encontrados: {len(candidatos)}")
     return next(iter(candidatos), None)

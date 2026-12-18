@@ -24,6 +24,9 @@ no sustituyen los permisos ni el aislamiento del entorno y solo cubren los event
 
 El gate de trazabilidad busca los tests de cada historia `MDA-<n>` en `tests/mda_<n>/` y sus
 subcarpetas. Para MDA-1 también lee los archivos `test_*.py` directamente en `tests/`.
+El spec enlazado desde el backlog debe declarar la misma fase en su encabezado, por ejemplo
+`**Fase:** **MDA-2**`. Si el enlace apunta a un spec sin identidad o de otra fase, el verificador
+deja la casilla abierta y el gate rechaza una casilla ya marcada.
 El chequeo estático cuenta las funciones de módulo y los métodos de clases `Test*` y
 de clases que heredan de `unittest.TestCase` en el módulo.
 En la revisión del PR, comprobar que cada test cubra su criterio. La eval comprueba señales de forma,
