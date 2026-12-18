@@ -38,6 +38,7 @@ trazabilidad:
   image: python:3.12-slim
   <<: *reglas_gates
   script:
+    - python -m pip install -r requirements-harness.txt
     - python gates/trazabilidad.py
 
 eval-spec:
@@ -45,6 +46,7 @@ eval-spec:
   image: python:3.12-slim
   <<: *reglas_gates
   script:
+    - python -m pip install -r requirements-harness.txt
     - python evals/eval_spec.py
 
 secretos:

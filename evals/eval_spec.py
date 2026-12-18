@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gates"))
-from trazabilidad import lineas_markdown  # noqa: E402
+from markdown_specs import bloques_del_spec, criterios, documento, texto_en_linea  # noqa: E402
 
 UMBRAL = 70  # puntaje mínimo para que el gate pase (0 a 100)
 MAX_CRITERIOS = 12  # el mismo tope que usa la skill siguiente-fase para proponer partir la fase
@@ -27,13 +27,9 @@ STACK = [
 ]
 VERBO_HTTP = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE)\s+/")
 
-# Un criterio es una línea que empieza con R<n> (mismos formatos que verificar_cierre.py).
-CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
 # Forma EARS: el sistema como sujeto y un verbo de obligación, en inglés o en castellano.
 SUJETO = re.compile(r"\b(?:the system|el sistema|la api|el servicio)\b", re.I)
 OBLIGACION = re.compile(r"\b(?:shall|must|deber[áa]|debe|deben)\b", re.I)
-SECCION_FUERA = re.compile(r"^#{2,4}\s.*fuera de alcance", re.M | re.I)
-SECCION_PREGUNTAS = re.compile(r"^#{2,4}\s.*preguntas abiertas", re.M | re.I)
 
 # Cada chequeo: (id, descripción, peso). Los pesos suman 100.
 CHEQUEOS = [
@@ -44,23 +40,6 @@ CHEQUEOS = [
     ("preguntas", "Sección «Preguntas abiertas»", 10),
     ("stack", "Sin stack ni detalles de implementación", 15),
 ]
-
-
-def criterios(texto):
-    """Lista de (numero, texto del criterio). El texto sigue hasta la línea en blanco o el próximo."""
-    lineas = texto.splitlines()
-    encontrados = []
-    for i, linea in enumerate(lineas):
-        m = CRITERIO.match(linea)
-        if not m:
-            continue
-        cuerpo = [linea]
-        for siguiente in lineas[i + 1:]:
-            if not siguiente.strip() or CRITERIO.match(siguiente) or siguiente.startswith("#"):
-                break
-            cuerpo.append(siguiente)
-        encontrados.append((int(m.group(1)), " ".join(s.strip() for s in cuerpo)))
-    return encontrados
 
 
 def menciones_de_stack(texto):
@@ -75,8 +54,8 @@ def menciones_de_stack(texto):
 
 def evaluar(texto):
     """Devuelve (puntaje, resultados) con un resultado por chequeo: (id, ok, detalle)."""
-    visible = "\n".join(lineas_markdown(texto))
-    crits = criterios(visible)
+    bloques = list(bloques_del_spec(documento(texto).children))
+    crits = list(criterios(bloques))
     numeros = [n for n, _ in crits]
     resultados = []
 
@@ -105,11 +84,12 @@ def evaluar(texto):
 
     resultados.append(("tamano", 0 < len(crits) <= MAX_CRITERIOS,
                        f"{len(crits)} criterios" + ("" if len(crits) <= MAX_CRITERIOS else ": conviene partir la fase")))
-    fuera = bool(SECCION_FUERA.search(visible))
-    preguntas = bool(SECCION_PREGUNTAS.search(visible))
+    secciones = [texto_en_linea(bloque).casefold() for bloque in bloques if bloque.tag in {"h2", "h3", "h4"}]
+    fuera = any("fuera de alcance" in titulo for titulo in secciones)
+    preguntas = any("preguntas abiertas" in titulo for titulo in secciones)
     resultados.append(("fuera", fuera, "presente" if fuera else "falta"))
     resultados.append(("preguntas", preguntas, "presente" if preguntas else "falta"))
-    stack = menciones_de_stack(visible)
+    stack = menciones_de_stack("\n".join(map(texto_en_linea, bloques)))
     resultados.append(("stack", not stack, ", ".join(stack) if stack else "nada"))
 
     pesos = {cid: peso for cid, _, peso in CHEQUEOS}

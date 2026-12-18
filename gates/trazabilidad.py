@@ -15,18 +15,16 @@ import os
 import re
 import sys
 from collections import Counter
-from itertools import chain, pairwise
+from itertools import accumulate
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from markdown_specs import LISTAS, bloques_del_spec, criterios, documento, texto_en_linea
 
 BACKLOG = Path("specs/backlog.md")
 TESTS = Path("tests")
 
-FASE = re.compile(
-    r"^[ \t]*[-*][ \t]+\[(?P<marca>[ xX])\][ \t]+(?P<titulo>.*)"
-    # Absorbe líneas en blanco sólo si después continúa el mismo ítem.
-    r"(?:\n(?:[ \t]*\n)*(?![ \t]*[-*][ \t]+\[[ xX]\])[ \t]+[^ \t\n].*)*",
-    re.M,
-)
+MARCA_FASE = re.compile(r"^\ufeff?[ \t]*[-*][ \t]+\[(?P<marca>[ xX])\][ \t]+")
 CLAVE = re.compile(r"(?<![\w-])MDA-\d+(?!\d)", re.I)
 DECLARACION_FASE = re.compile(
     r"^ {0,3}(?:#[ \t]+(?:(?:\*\*)?\d+[ \t]*[-–—.:][ \t]*)?(?:Fase[ \t]+)?"
@@ -35,18 +33,6 @@ DECLARACION_FASE = re.compile(
     rf"(?:\*\*)?[ \t]*\[?(?P<clave>{CLAVE.pattern})",
     re.I,
 )
-TITULO_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
-SUBRAYADO_SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
-SEPARADOR_HORIZONTAL = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
-MARCADOR_LISTA = re.compile(r"^ {0,3}(?:[-+*]|(?P<numero>[0-9]{1,9})[.)])(?: {1,4}(?=\S)| *$)")
-CITA_MARKDOWN = re.compile(r"^(?: {0,3}>[ \t]?)+")
-CERCA_MARKDOWN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-CODIGO_O_COMENTARIO = re.compile(
-    r"\\[\\`]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|(?P<apertura>`+)|(?P<comentario><!--)"
-)
-BACKTICKS = re.compile(r"`+")
-LINK_SPEC = re.compile(r"\]\(([^)\n]*spec\.md)\)")
-CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
 TEST_POR_NOMBRE = re.compile(r"test((?:_[rR]\d+)+)(?:_|$)")
 
 
@@ -58,172 +44,64 @@ def anotar(nivel, mensaje):
         print(f"[{nivel}] {mensaje}")
 
 
-def fases(backlog):
-    for m in FASE.finditer(backlog):
-        clave = CLAVE.search(m.group("titulo"))
-        if clave:
-            enlaces = list(dict.fromkeys(
-                enlace for linea in lineas_markdown(m.group(0)) for enlace in LINK_SPEC.findall(linea)
-            ))
-            yield clave.group(0).upper(), m.group("marca").lower() == "x", enlaces, m.start("marca")
+def items_de_listas(nodos):
+    for nodo in nodos:
+        if nodo.type == "list_item":
+            yield nodo
+        if nodo.type in LISTAS:
+            yield from items_de_listas(nodo.children)
 
 
-def sangrias_item(linea, base, sigue_parrafo):
-    """Devuelve las sangrías de los ítems que empiezan en esta línea."""
-    sangrias = []
-    while marcador := MARCADOR_LISTA.match(linea[base:]):
-        numero = marcador["numero"]
-        if sigue_parrafo and numero and int(numero) != 1:
-            break
-        base += marcador.end()
-        sangrias.append(base)
-        sigue_parrafo = False
-    return sangrias
-
-
-def cierre_codigo_en_parrafo(lineas, indice, base, nivel_cita, apertura):
-    """Busca una secuencia del mismo largo antes del siguiente bloque Markdown."""
-    for numero in range(indice + 1, len(lineas)):
-        linea = lineas[numero]
-        expandida = linea.expandtabs(4)
-        sangria = len(expandida) - len(expandida.lstrip(" "))
-        contenido = expandida[min(sangria, base):]
-        if cita := CITA_MARKDOWN.match(contenido):
-            if cita[0].count(">") > nivel_cita:
-                break
-            contenido = contenido[cita.end():]
-        cerca = CERCA_MARKDOWN.match(contenido)
-        if (not contenido.strip() or TITULO_ATX.match(contenido) or SUBRAYADO_SETEXT.fullmatch(contenido)
-                or SEPARADOR_HORIZONTAL.fullmatch(contenido)
-                or sangrias_item(contenido, 0, sigue_parrafo=True) or contenido.lstrip().startswith("<!--")
-                or (cerca and (cerca[1].startswith("~") or "`" not in cerca[2]))):
-            break
-        for marca in BACKTICKS.finditer(linea):
-            if marca[0] == apertura:
-                return numero, marca.end()
-    return None
-
-
-def lineas_markdown(texto):
-    """Omite bloques de código y comentarios, conservando el texto del código en línea."""
-    lineas = texto.splitlines()
-    fin_codigo = -1
-    cerca_abierta = ""
-    comentario_abierto = False
-    admite_codigo_indentado = True
-    parrafo_abierto = False
-    sangrias_lista = [0]
-    item_vacio = False
-    for numero, linea in enumerate(lineas):
-        if numero <= fin_codigo:
-            yield ""
+def enlaces_del_item(item):
+    for bloque in item.children:
+        if bloque.type not in {"paragraph", "heading"}:
             continue
-        expandida = linea.expandtabs(4)
-        sangria = len(expandida) - len(expandida.lstrip(" "))
-        vacia = not expandida.strip()
-        if cerca_abierta:
-            base = sangrias_lista[-1]
-            if vacia or sangria >= base:
-                cierre = CERCA_MARKDOWN.match(expandida[base:])
-                if cierre and cierre[1].startswith(cerca_abierta) and not cierre[2].strip():
-                    cerca_abierta = ""
-                yield ""
+        for nodo in bloque.children[0].children:
+            if nodo.type != "link":
                 continue
-            # Al salir del ítem termina su bloque, incluso sin delimitador de cierre.
-            cerca_abierta = ""
-        # Un bloque indentado continúa entre líneas en blanco y no interrumpe un párrafo.
-        if item_vacio and vacia:
-            sangrias_lista.pop()
-        item_vacio = False
-        anterior = sangrias_lista[-1]
-        base_codigo = anterior
-        if not comentario_abierto:
-            if not vacia:
-                while sangria < sangrias_lista[-1]:
-                    sangrias_lista.pop()
-            base = sangrias_lista[-1]
-            contenido = expandida[base:]
-            if admite_codigo_indentado and contenido.startswith("    "):
-                yield ""
+            try:
+                destino = urlsplit(nodo.attrs["href"])
+            except ValueError:
                 continue
-            nuevas = sangrias_item(expandida, base, parrafo_abierto and anterior == base)
-            inicio = nuevas[-1] if nuevas else base
-            base_codigo = inicio
-            cerca = CERCA_MARKDOWN.match(expandida[inicio:])
-            if cerca and (cerca[1].startswith("~") or "`" not in cerca[2]):
-                sangrias_lista.extend(nuevas)
-                cerca_abierta = cerca[1]
-                admite_codigo_indentado = True
-                parrafo_abierto = False
-                yield ""
-                continue
+            ruta = unquote(destino.path)
+            if not (destino.scheme or destino.netloc) and ruta.rsplit("/", 1)[-1] == "spec.md":
+                yield ruta
 
-        visibles = []
-        indice = numero
-        cita = CITA_MARKDOWN.match(expandida[base_codigo:])
-        nivel_cita = cita[0].count(">") if cita else 0
-        while linea:
-            if comentario_abierto:
-                _, separador, linea = linea.partition("-->")
-                comentario_abierto = not separador
-            else:
-                for token in CODIGO_O_COMENTARIO.finditer(linea):
-                    if token["comentario"]:
-                        visibles.append(linea[:token.start()])
-                        linea = linea[token.end():]
-                        comentario_abierto = True
-                        break
-                    if token["apertura"] and (
-                        cierre := cierre_codigo_en_parrafo(lineas, indice, base_codigo, nivel_cita, token["apertura"])
-                    ):
-                        fin_codigo, fin = cierre
-                        # Normaliza los saltos del span a espacios y conserva la posición de las demás líneas.
-                        visibles.append(" ".join([
-                            linea, *lineas[indice + 1:fin_codigo], lineas[fin_codigo][:fin],
-                        ]))
-                        indice = fin_codigo
-                        linea = lineas[indice][fin:]
-                        break
-                else:
-                    visibles.append(linea)
-                    break
-        visible = "".join(visibles)
-        expandida = visible.expandtabs(4)
-        base = sangrias_lista[-1]
-        contenido = expandida[base:]
-        cierra_setext = parrafo_abierto and anterior == sangrias_lista[-1] and SUBRAYADO_SETEXT.fullmatch(contenido)
-        separador = SEPARADOR_HORIZONTAL.fullmatch(contenido)
-        sigue_parrafo = parrafo_abierto and anterior == sangrias_lista[-1]
-        if not (cierra_setext or separador):
-            nuevas = sangrias_item(expandida, base, sigue_parrafo)
-            if nuevas:
-                sangrias_lista.extend(nuevas)
-                contenido = expandida[nuevas[-1]:]
-                item_vacio = not contenido.strip()
-        termina_bloque = cierra_setext or separador or TITULO_ATX.match(contenido)
-        admite_codigo_indentado = not contenido.strip() or bool(termina_bloque)
-        parrafo_abierto = not admite_codigo_indentado and not CITA_MARKDOWN.match(contenido)
-        yield visible
+
+def fases(backlog):
+    # Los mapas de CommonMark indican líneas. El cierre necesita el índice
+    # exacto de la marca en el Markdown original, incluso con saltos CRLF.
+    lineas = re.split(r"(?<=\n)|(?<=\r)(?!\n)", backlog)
+    posiciones = list(accumulate(map(len, lineas), initial=0))
+    for item in items_de_listas(documento(backlog).children):
+        numero = item.map[0]
+        marca = MARCA_FASE.match(lineas[numero])
+        if not marca or item.children[0].type != "paragraph":
+            continue
+        titulo = texto_en_linea(item.children[0]).split("\n", 1)[0]
+        clave = CLAVE.search(titulo)
+        if clave:
+            enlaces = list(dict.fromkeys(enlaces_del_item(item)))
+            yield clave[0].upper(), marca["marca"].lower() == "x", enlaces, posiciones[numero] + marca.start("marca")
 
 
 def fases_declaradas(spec):
     """Lee la identidad de fase en el encabezado anterior a la primera sección."""
     declaraciones = set()
     historias = set()
-    texto = spec.read_text(encoding="utf-8-sig")
-    for linea, siguiente in pairwise(chain(lineas_markdown(texto), ("",))):
-        titulo_atx = TITULO_ATX.match(linea)
-        if titulo_atx:
-            if len(titulo_atx[1]) > 1:
-                break
-        elif linea.strip() and (subrayado := SUBRAYADO_SETEXT.fullmatch(siguiente)):
-            if subrayado[1].startswith("-"):
-                break
-            linea = f"# {linea.lstrip()}"
-        declaracion = DECLARACION_FASE.match(linea)
-        if declaracion:
-            claves = historias if declaracion["historia"] else declaraciones
-            claves.add(declaracion["clave"].upper())
+    for bloque in documento(spec.read_text(encoding="utf-8-sig")).children:
+        if bloque.type == "heading" and bloque.tag != "h1":
+            break
+        if bloque.type not in {"heading", "paragraph"}:
+            continue
+        texto = texto_en_linea(bloque)
+        if bloque.type == "heading":
+            texto = f"# {texto}"
+        for linea in texto.splitlines():
+            declaracion = DECLARACION_FASE.match(linea)
+            if declaracion:
+                claves = historias if declaracion["historia"] else declaraciones
+                claves.add(declaracion["clave"].upper())
     # La historia de origen identifica la fase cuando el título y el campo Fase no lo hacen.
     return declaraciones or historias
 
@@ -325,8 +203,8 @@ def lista(numeros):
 
 
 def criterios_del_spec(spec):
-    texto = "\n".join(lineas_markdown(spec.read_text(encoding="utf-8-sig")))
-    numeros = Counter(int(n) for n in CRITERIO.findall(texto))
+    bloques = bloques_del_spec(documento(spec.read_text(encoding="utf-8-sig")).children)
+    numeros = Counter(numero for numero, _ in criterios(bloques))
     if not numeros:
         raise ValueError("no hay criterios R<n> válidos")
     repetidos = {numero for numero, veces in numeros.items() if veces > 1}

@@ -320,6 +320,39 @@ class CierreTest(unittest.TestCase):
             self.backlog.write_text('- [x] MDA-2 Ensayo\n', encoding='utf-8')
             self.assertIn('le faltan tests: R2', self.verificar_gate(1))
 
+    def test_markdown_valido_conserva_r2_y_excluye_ejemplos(self):
+        for fragmento in (
+            '### Sintaxis de `\nR2. Dos con `backticks`.\n',
+            'El delimitador es \\<!--.\n\n- **R2.** Dos\n',
+            '> ```html\n> <!-- Ejemplo\n> ```\n\n- **R2.** Dos\n',
+        ):
+            with self.subTest(fragmento=fragmento):
+                self.spec.write_text(
+                    f'# MDA-2\n\n- **R1.** Uno\n\n{fragmento}\n'
+                    '~~~markdown\n- **R3.** Ejemplo\n~~~\n', encoding='utf-8',
+                )
+                casilla = '- [ ] MDA-2 Ensayo [Spec](002/spec.md)\n'
+                self.backlog.write_text(casilla, encoding='utf-8')
+                self.assertIn('sin test aprobado: R2', self.verificar('def test_r1_ok(): pass\n', False))
+                self.backlog.write_text(casilla.replace('[ ]', '[x]'), encoding='utf-8')
+                self.assertIn('le faltan tests: R2.', self.verificar_gate(1))
+                self.backlog.write_text(casilla, encoding='utf-8')
+                self.verificar('def test_r1_r2_ok(): pass\n', True)
+                self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_cierre_y_gate_usan_solo_la_casilla_real_y_preservan_el_backlog(self):
+        contenido = (
+            '# Próximas fases\r\n\r\n```markdown\r\n- [x] MDA-9 Ejemplo\r\n```\r\n\r\n'
+            '<!--\r\n- [x] MDA-8 Ejemplo\r\n- [ ] MDA-2 Ejemplo\r\n-->\r\n\r\n'
+            '- [ ] MDA-2 Asignación `[Ejemplo](otro/spec.md)` [Spec][asignar]\r\n\r\n'
+            '[asignar]: 002/spec.md\r\n'
+        )
+        self.backlog.write_bytes(contenido.encode('utf-8'))
+        self.verificar('def test_r1_r2_ok(): pass\n', True)
+        esperado = contenido.replace('[ ] MDA-2 Asignación', '[x] MDA-2 Asignación')
+        self.assertEqual(self.backlog.read_bytes(), esperado.encode('utf-8'))
+        self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
     def test_codigo_multilinea_conserva_ambos_criterios_aprobados(self):
         for prefijo, continuacion in (('', ''), ('> ', '> '), ('- ', '  ')):
             with self.subTest(prefijo=prefijo):
@@ -337,7 +370,7 @@ class CierreTest(unittest.TestCase):
             '\n```markdown\n- **R3.** Ejemplo\n```\n',
             '\n<!--\n- **R3.** Ejemplo\n-->\n',
             '\nEjemplo literal: ``marca\nR3. Ejemplo con ` y <!--``.\n',
-            '\nEjemplo literal: `marca\ncon <!-- literal` <!--\n- **R3.** Ejemplo\n-->\n',
+            '\nEjemplo literal: `marca\ncon <!-- literal` <!--\n    - **R3.** Ejemplo\n    -->\n',
             '\nUn backtick ` sin cerrar.\n<!--\n- **R3.** Ejemplo `\n-->\n',
         ):
             with self.subTest(ejemplo=ejemplo):
@@ -387,7 +420,10 @@ class CierreTest(unittest.TestCase):
                 self.assertIn('no hay criterios', self.verificar_gate(1))
 
     def test_titulo_o_separador_dentro_de_lista_conserva_criterio_anidado(self):
-        for bloque in ('- Pauta\n  ---', '- Pauta\n  - - -', '1. Pauta\n   =====', '- Pauta\n-', '> Pauta\n='):
+        for bloque in (
+            '- Pauta\n  ---', '- Pauta\n  - - -', '1. Pauta\n   =====', '- Pauta\n-',
+            '> Pauta\n> =====\n\n- Sección',
+        ):
             with self.subTest(bloque=bloque):
                 self.spec.write_text(
                     f'# MDA-2\n\n{bloque}\n    - **R1.** El sistema debe guardar.\n', encoding='utf-8',

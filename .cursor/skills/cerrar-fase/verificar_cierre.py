@@ -65,7 +65,7 @@ def main():
     backlog = root / BACKLOG
     if not backlog.is_file():
         return fail('falta specs/backlog.md')
-    content = backlog.read_text(encoding='utf-8')
+    content = backlog.read_bytes().decode('utf-8')
     casillas = [(tachada, enlaces, marca) for clave, tachada, enlaces, marca in fases(content) if clave == key]
     if len(casillas) != 1:
         return fail(f'se esperaba una casilla de {key}; encontradas: {len(casillas)}')
@@ -116,7 +116,7 @@ def main():
         missing = expected - passed
         if missing:
             return fail(f'sin test aprobado: {lista(missing)}')
-    if not backlog.is_file() or backlog.read_text(encoding='utf-8') != content:
+    if not backlog.is_file() or backlog.read_bytes().decode('utf-8') != content:
         return fail('specs/backlog.md cambió durante la verificación')
     backlog.write_text(content[:marca] + 'x' + content[marca + 1:], encoding='utf-8', newline='')
     print(f'{key}: pytest aprobado y un test aprobado por criterio; backlog marcado. Revisar los tests antes del PR.')

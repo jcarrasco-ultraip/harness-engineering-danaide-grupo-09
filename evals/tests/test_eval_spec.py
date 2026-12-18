@@ -67,6 +67,7 @@ def test_detecta_stack_junto_a_un_codigo_de_estado():
     "<!-- PostgreSQL -->",
     "```text\nPostgreSQL\n```",
     "1. Ejemplo\n    ```text\n    PostgreSQL\n    ```",
+    "> ```html\n> <!-- PostgreSQL\n> ```",
 ])
 def test_eval_no_penaliza_stack_en_ejemplos_ni_comentarios(ejemplo):
     texto = f"{BUENO}\n{ejemplo}\n"
@@ -113,3 +114,10 @@ def test_ignora_secciones_de_ejemplo_aunque_haya_criterios_reales():
     assert resultado(texto, "ids")[0]
     assert not resultado(texto, "fuera")[0]
     assert not resultado(texto, "preguntas")[0]
+
+
+def test_secciones_setext_y_criterio_posterior_a_un_titulo_con_backtick_literal():
+    texto = BUENO.replace("## Fuera de alcance", "Fuera de alcance\n----------------")
+    texto = texto.replace("- **R2.**", "\n### Ejemplo de `\nR2.")
+    assert resultado(texto, "fuera")[0]
+    assert resultado(texto, "ids") == (True, "R1 a R2")

@@ -60,7 +60,11 @@ Después:
 
 ## Probar el harness en la máquina
 
+Instalá la dependencia de CommonMark en el entorno Python que usa el harness.
+Para ejecutar las pruebas del harness, instalá también pytest.
+
 ```bash
+python -m pip install -r requirements-harness.txt pytest==9.2.0
 python -m pytest -q .cursor/skills/cerrar-fase/tests .cursor/hooks/tests gates/tests evals/tests
 python evals/eval_spec.py
 python gates/trazabilidad.py
