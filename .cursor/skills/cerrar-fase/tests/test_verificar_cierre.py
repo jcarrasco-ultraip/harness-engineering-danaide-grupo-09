@@ -167,7 +167,9 @@ class CierreTest(unittest.TestCase):
         self.escribir_tests('mda_2/test_demo.py', 'def test_r1_ok(): pass\n')
         for declaracion in (
             '# MDA-1 — Crear',
+            '# Fase MDA-1 — Crear',
             '# **001 — MDA-1: Crear**',
+            '# 001 — Crear\n\n**Fase:** **MDA-1**',
             '# 001 — Crear\n\n**Fase:** [MDA-1](../backlog.md).',
             '# 001 — Crear\n\n**Historia de origen:** [MDA-1](../../README.md).',
         ):
