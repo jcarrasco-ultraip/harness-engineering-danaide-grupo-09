@@ -39,9 +39,12 @@ TITULO_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 SUBRAYADO_SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 SEPARADOR_HORIZONTAL = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 MARCADOR_LISTA = re.compile(r"^ {0,3}(?:[-+*]|(?P<numero>[0-9]{1,9})[.)])(?: {1,4}(?=\S)| *$)")
-CITA_MARKDOWN = re.compile(r"^ {0,3}>")
+CITA_MARKDOWN = re.compile(r"^(?: {0,3}>[ \t]?)+")
 CERCA_MARKDOWN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-CODIGO_O_COMENTARIO = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|(?P<comienza><!--)")
+CODIGO_O_COMENTARIO = re.compile(
+    r"\\[\\`]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|(?P<apertura>`+)|(?P<comentario><!--)"
+)
+BACKTICKS = re.compile(r"`+")
 LINK_SPEC = re.compile(r"\]\(([^)\n]*spec\.md)\)")
 CRITERIO = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?R(\d+)(?:\*\*|\s*[.:)–—-])", re.M | re.I)
 TEST_POR_NOMBRE = re.compile(r"test((?:_[rR]\d+)+)(?:_|$)")
@@ -78,15 +81,43 @@ def sangrias_item(linea, base, sigue_parrafo):
     return sangrias
 
 
+def cierre_codigo_en_parrafo(lineas, indice, base, nivel_cita, apertura):
+    """Busca una secuencia del mismo largo antes del siguiente bloque Markdown."""
+    for numero in range(indice + 1, len(lineas)):
+        linea = lineas[numero]
+        expandida = linea.expandtabs(4)
+        sangria = len(expandida) - len(expandida.lstrip(" "))
+        contenido = expandida[min(sangria, base):]
+        if cita := CITA_MARKDOWN.match(contenido):
+            if cita[0].count(">") > nivel_cita:
+                break
+            contenido = contenido[cita.end():]
+        cerca = CERCA_MARKDOWN.match(contenido)
+        if (not contenido.strip() or TITULO_ATX.match(contenido) or SUBRAYADO_SETEXT.fullmatch(contenido)
+                or SEPARADOR_HORIZONTAL.fullmatch(contenido)
+                or sangrias_item(contenido, 0, sigue_parrafo=True) or contenido.lstrip().startswith("<!--")
+                or (cerca and (cerca[1].startswith("~") or "`" not in cerca[2]))):
+            break
+        for marca in BACKTICKS.finditer(linea):
+            if marca[0] == apertura:
+                return numero, marca.end()
+    return None
+
+
 def lineas_markdown(texto):
-    """Omite bloques de código y comentarios sin unir líneas separadas."""
+    """Omite bloques de código y comentarios, conservando el texto del código en línea."""
+    lineas = texto.splitlines()
+    fin_codigo = -1
     cerca_abierta = ""
     comentario_abierto = False
     admite_codigo_indentado = True
     parrafo_abierto = False
     sangrias_lista = [0]
     item_vacio = False
-    for linea in texto.splitlines():
+    for numero, linea in enumerate(lineas):
+        if numero <= fin_codigo:
+            yield ""
+            continue
         expandida = linea.expandtabs(4)
         sangria = len(expandida) - len(expandida.lstrip(" "))
         vacia = not expandida.strip()
@@ -105,6 +136,7 @@ def lineas_markdown(texto):
             sangrias_lista.pop()
         item_vacio = False
         anterior = sangrias_lista[-1]
+        base_codigo = anterior
         if not comentario_abierto:
             if not vacia:
                 while sangria < sangrias_lista[-1]:
@@ -116,6 +148,7 @@ def lineas_markdown(texto):
                 continue
             nuevas = sangrias_item(expandida, base, parrafo_abierto and anterior == base)
             inicio = nuevas[-1] if nuevas else base
+            base_codigo = inicio
             cerca = CERCA_MARKDOWN.match(expandida[inicio:])
             if cerca and (cerca[1].startswith("~") or "`" not in cerca[2]):
                 sangrias_lista.extend(nuevas)
@@ -126,18 +159,34 @@ def lineas_markdown(texto):
                 continue
 
         visibles = []
+        indice = numero
+        cita = CITA_MARKDOWN.match(expandida[base_codigo:])
+        nivel_cita = cita[0].count(">") if cita else 0
         while linea:
             if comentario_abierto:
                 _, separador, linea = linea.partition("-->")
                 comentario_abierto = not separador
             else:
-                inicio = next((m for m in CODIGO_O_COMENTARIO.finditer(linea) if m["comienza"]), None)
-                if inicio is None:
+                for token in CODIGO_O_COMENTARIO.finditer(linea):
+                    if token["comentario"]:
+                        visibles.append(linea[:token.start()])
+                        linea = linea[token.end():]
+                        comentario_abierto = True
+                        break
+                    if token["apertura"] and (
+                        cierre := cierre_codigo_en_parrafo(lineas, indice, base_codigo, nivel_cita, token["apertura"])
+                    ):
+                        fin_codigo, fin = cierre
+                        # Normaliza los saltos del span a espacios y conserva la posición de las demás líneas.
+                        visibles.append(" ".join([
+                            linea, *lineas[indice + 1:fin_codigo], lineas[fin_codigo][:fin],
+                        ]))
+                        indice = fin_codigo
+                        linea = lineas[indice][fin:]
+                        break
+                else:
                     visibles.append(linea)
                     break
-                visibles.append(linea[:inicio.start()])
-                linea = linea[inicio.end():]
-                comentario_abierto = True
         visible = "".join(visibles)
         expandida = visible.expandtabs(4)
         base = sangrias_lista[-1]

@@ -7,6 +7,10 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'verificar_cierre.py'
 GATE = SCRIPT.parents[3] / 'gates' / 'trazabilidad.py'
+SPEC_CON_CODIGO_MULTILINEA = (
+    '# MDA-2\n\n## Criterios\n\n- **R1.** Uno\n\n'
+    'Ejemplo literal: `marca\ncon <!-- en el código`.\n\n- **R2.** Dos\n'
+)
 
 
 class CierreTest(unittest.TestCase):
@@ -306,6 +310,41 @@ class CierreTest(unittest.TestCase):
         self.spec.write_text('# MDA-2\n\nEjemplo de sintaxis `<!--`.\n\n- **R1.** Uno\n', encoding='utf-8')
         self.verificar('def test_r1_ok(): pass\n', True)
         self.assertIn('MDA-2: tachada, 1 criterios con test.', self.verificar_gate(0))
+
+    def test_codigo_multilinea_no_oculta_un_criterio_sin_test(self):
+        self.spec.write_text(SPEC_CON_CODIGO_MULTILINEA, encoding='utf-8')
+        self.escribir_tests('mda_2/test_demo.py', 'def test_r1_ok(): pass\n')
+        with self.subTest(control='cierre'):
+            self.assertIn('sin test aprobado: R2', self.verificar(None, False))
+        with self.subTest(control='gate'):
+            self.backlog.write_text('- [x] MDA-2 Ensayo\n', encoding='utf-8')
+            self.assertIn('le faltan tests: R2', self.verificar_gate(1))
+
+    def test_codigo_multilinea_conserva_ambos_criterios_aprobados(self):
+        for prefijo, continuacion in (('', ''), ('> ', '> '), ('- ', '  ')):
+            with self.subTest(prefijo=prefijo):
+                spec = SPEC_CON_CODIGO_MULTILINEA.replace(
+                    '\nEjemplo literal: `marca\ncon <!--',
+                    f'\n{prefijo}Ejemplo literal: `marca\n{continuacion}con <!--',
+                )
+                self.spec.write_text(spec, encoding='utf-8')
+                self.backlog.write_text('- [ ] MDA-2 Ensayo\n', encoding='utf-8')
+                self.verificar('def test_r1_ok(): pass\ndef test_r2_ok(): pass\n', True)
+                self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
+
+    def test_codigo_multilinea_no_acredita_criterios_de_ejemplo(self):
+        for ejemplo in (
+            '\n```markdown\n- **R3.** Ejemplo\n```\n',
+            '\n<!--\n- **R3.** Ejemplo\n-->\n',
+            '\nEjemplo literal: ``marca\nR3. Ejemplo con ` y <!--``.\n',
+            '\nEjemplo literal: `marca\ncon <!-- literal` <!--\n- **R3.** Ejemplo\n-->\n',
+            '\nUn backtick ` sin cerrar.\n<!--\n- **R3.** Ejemplo `\n-->\n',
+        ):
+            with self.subTest(ejemplo=ejemplo):
+                self.spec.write_text(SPEC_CON_CODIGO_MULTILINEA + ejemplo, encoding='utf-8')
+                self.backlog.write_text('- [ ] MDA-2 Ensayo\n', encoding='utf-8')
+                self.verificar('def test_r1_r2_ok(): pass\n', True)
+                self.assertIn('MDA-2: tachada, 2 criterios con test.', self.verificar_gate(0))
 
     def test_backticks_en_linea_no_ocultan_un_criterio_sin_test(self):
         self.spec.write_text(
