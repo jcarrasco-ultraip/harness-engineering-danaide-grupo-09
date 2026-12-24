@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from sys import get_int_max_str_digits
 from time import monotonic, sleep
 
 import pytest
@@ -110,6 +111,25 @@ def test_r5_first_response_rejects_invalid_text_or_client_date(response_context,
     response = client.post(f"/tickets/{ticket_id}/first-response", headers=headers, json=body)
     assert response.status_code == 422
     assert "synthetic-value" not in response.text
+    assert ticket_rows(engine) == before
+
+
+@pytest.mark.skipif(get_int_max_str_digits() == 0, reason="Python's integer decoding limit is disabled")
+def test_r5_first_response_rejects_numbers_exceeding_json_decoder_limit(response_context):
+    client, engine, headers, ticket_id = response_context
+    before = ticket_rows(engine)
+    number = "9" * (get_int_max_str_digits() + 1)
+
+    response = client.post(
+        f"/tickets/{ticket_id}/first-response",
+        headers={**headers, "Content-Type": "application/json"},
+        content='{"text":' + number + "}",
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": [{"type": "json_invalid", "loc": ["body"], "msg": "Body must be valid JSON"}]
+    }
     assert ticket_rows(engine) == before
 
 
