@@ -3,7 +3,6 @@
 from collections import Counter
 from datetime import UTC, datetime
 from functools import partial
-from json import JSONDecodeError
 import logging
 import re
 from typing import Annotated
@@ -200,7 +199,8 @@ async def read_ticket_creation(request: Request, _identity: TicketIdentity) -> o
 async def _read_ticket_json(request: Request) -> object:
     try:
         return await request.json()
-    except (JSONDecodeError, UnicodeDecodeError):
+    except ValueError:
+        # The JSON decoder also uses ValueError for integers above its digit limit.
         raise RequestValidationError(
             [{"type": "json_invalid", "loc": ("body",), "msg": "Body must be valid JSON"}]
         ) from None
