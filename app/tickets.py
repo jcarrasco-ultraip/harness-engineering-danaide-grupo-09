@@ -31,6 +31,7 @@ _TICKET_NOT_FOUND = "ticket_not_found"
 _TICKET_CREATION_FAILED = "ticket_creation_failed"
 _TICKET_CLOSED = "ticket_closed"
 _FIRST_RESPONSE_EXISTS = "first_response_exists"
+_RECEIPT_MESSAGE = "Recibimos tu solicitud."
 _BEARER_CHALLENGE = "Bearer"
 _MAX_BIGINT = 2**63 - 1
 _DATE_FILTER_PATTERN = re.compile(
@@ -179,6 +180,11 @@ class FirstResponseRequest(BaseModel):
 class FirstResponse(BaseModel):
     text: str
     registered_at: datetime
+
+
+class TicketDetailResponse(TicketResponse):
+    receipt_acknowledgment: str | None
+    first_response: FirstResponse | None
 
 
 TicketPage = Annotated[int, Field(ge=1)]
@@ -437,9 +443,17 @@ def _decimal_client_filter_id(value: str) -> int:
     return int(digits)
 
 
-_TICKET_WITH_CATEGORY = select(Ticket.__table__, Category.name.label("category")).join(
-    Category, Category.id == Ticket.category_id
-)
+_TICKET_WITH_CATEGORY = select(
+    Ticket.id,
+    Ticket.client_id,
+    Category.name.label("category"),
+    Ticket.priority,
+    Ticket.description,
+    Ticket.created_at,
+    Ticket.status,
+    Ticket.assignee_id,
+    Ticket.level,
+).join(Category, Category.id == Ticket.category_id)
 
 
 _TICKET_SORT_COLUMNS = {
@@ -706,8 +720,10 @@ def list_tickets(
 def get_ticket(
     identity: TicketIdentity,
     id: TicketId,
-) -> TicketResponse:
-    statement = _TICKET_WITH_CATEGORY.where(Ticket.id == id)
+) -> TicketDetailResponse:
+    statement = _TICKET_WITH_CATEGORY.add_columns(
+        Ticket.receipt_acknowledged, Ticket.first_response_text, Ticket.first_response_at,
+    ).where(Ticket.id == id)
     engine = create_engine(get_database_url(), hide_parameters=True)
     try:
         with engine.connect() as connection:
@@ -717,4 +733,14 @@ def get_ticket(
 
     if row is None:
         raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
-    return TicketResponse.from_row(row, category=row.category)
+    ticket = TicketResponse.from_row(row, category=row.category)
+    first_response = None
+    if row.first_response_at is not None:
+        first_response = FirstResponse(
+            text=row.first_response_text, registered_at=row.first_response_at.astimezone(UTC),
+        )
+    return TicketDetailResponse(
+        **ticket.model_dump(),
+        receipt_acknowledgment=_RECEIPT_MESSAGE if row.receipt_acknowledged else None,
+        first_response=first_response,
+    )
