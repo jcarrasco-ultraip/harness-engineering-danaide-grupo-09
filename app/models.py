@@ -4,6 +4,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     column,
+    false,
     text,
 )
 from sqlalchemy import MetaData
@@ -118,6 +120,10 @@ class Ticket(Base):
             name="ck_tickets_priority_allowed",
         ),
         CheckConstraint("level BETWEEN 1 AND 3", name="ck_tickets_level_range"),
+        CheckConstraint(
+            "(first_response_text IS NULL) = (first_response_at IS NULL)",
+            name="ck_tickets_first_response_pair",
+        ),
     )
 
     id: Mapped[int] = mapped_column(
@@ -157,3 +163,10 @@ class Ticket(Base):
         nullable=False,
         server_default=text("1"),
     )
+    receipt_acknowledged: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
+    first_response_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    first_response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
