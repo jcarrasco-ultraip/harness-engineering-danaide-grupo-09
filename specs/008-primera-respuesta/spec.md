@@ -25,6 +25,11 @@ admite respuestas de agentes de los niveles 1, 2 y 3. Para un ticket de nivel 2
 pueden responder los agentes de los niveles 2 y 3. Para un ticket de nivel 3
 pueden responder los agentes de nivel 3.
 
+La consulta del detalle aplica los permisos de MDA-1. Los agentes de soporte
+autenticados pueden consultar cualquier ticket. Los clientes autenticados solo
+pueden consultar los tickets de su identificador de cliente.
+[Consulta por identificador en MDA-1](../001-tickets/spec.md#consulta-por-identificador).
+
 ## Historias
 
 - Como agente de soporte, quiero registrar la primera respuesta en un ticket
@@ -58,12 +63,12 @@ pueden responder los agentes de nivel 3.
 - **R7.** CUANDO coincidan varios intentos válidos de registrar la primera
   respuesta en el mismo ticket, el sistema DEBERÁ aceptar un único registro con
   su texto y su fecha correspondientes.
-- **R8.** CUANDO un agente de soporte autenticado o un cliente autenticado del
-  ticket consulte el detalle de un ticket con primera respuesta, el sistema
-  DEBERÁ mostrar el texto y la fecha registrados.
-- **R9.** CUANDO una identidad autorizada consulte por identificador un ticket
-  que todavía no tiene primera respuesta registrada, el sistema DEBERÁ indicar
-  que sigue pendiente la primera respuesta, aunque ya exista un acuse automático.
+- **R8.** CUANDO una identidad autorizada según MDA-1 consulte el detalle de un
+  ticket con primera respuesta, el sistema DEBERÁ mostrar el texto y la fecha
+  registrados.
+- **R9.** CUANDO una identidad autorizada según MDA-1 consulte el detalle de un
+  ticket sin primera respuesta registrada, el sistema DEBERÁ indicar que sigue
+  pendiente la primera respuesta, aunque ya exista un acuse automático.
 - **R10.** SI un cliente intenta consultar un ticket ajeno, ENTONCES el sistema
   DEBERÁ devolver la misma respuesta que para un ticket inexistente, sin revelar
   el texto, la fecha ni la existencia de una primera respuesta.
