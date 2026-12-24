@@ -18,8 +18,8 @@ MDA-4 podrá tomar la fecha de primera respuesta directamente del ticket.
 ## Registro de primera respuesta
 
 - Incorporar `POST /tickets/{id}/first-response`. Recibe `{"text": "…"}` y
-  devuelve `201` con `text` y `registered_at`. La fecha sale de PostgreSQL al
-  ejecutar la escritura y se devuelve en UTC. La solicitud admite solo `text`.
+  devuelve `201` con `text` y `registered_at`. La fecha se devuelve en UTC.
+  La solicitud admite solo `text`.
 - Reutilizar la sesión Bearer, la validación de identificadores y el formato de
   errores de MDA-1. Exigir un agente de soporte y obtener su nivel de la
   identidad persistida. Validar que el texto sea una cadena con contenido y
@@ -27,9 +27,12 @@ MDA-4 podrá tomar la fecha de primera respuesta directamente del ticket.
   cuál mensaje registra.
 - En una transacción, bloquear la fila del ticket con `SELECT … FOR UPDATE`.
   Verificar el nivel del ticket, su estado abierto y la ausencia de primera
-  respuesta antes de guardar texto y fecha en un solo `UPDATE`. El segundo
-  intento concurrente observa la respuesta ya guardada y recibe un conflicto.
-  La actualización escribe únicamente los dos campos de primera respuesta.
+  respuesta antes de guardar texto y fecha en un solo `UPDATE`. Asignar
+  `first_response_at` con `clock_timestamp()` en ese `UPDATE`, una vez adquirido
+  el bloqueo. Así la fecha refleja la escritura aunque la transacción haya
+  esperado por la fila. El segundo intento concurrente observa la respuesta ya
+  guardada y recibe un conflicto. La actualización escribe únicamente los dos
+  campos de primera respuesta.
 - Usar `401` para sesión inválida, `403` para rol o nivel insuficiente, `404`
   para ticket inexistente, `409` para ticket cerrado o con primera respuesta y
   `422` para entrada inválida. Los errores y registros omiten el texto enviado.
@@ -49,9 +52,15 @@ MDA-4 podrá tomar la fecha de primera respuesta directamente del ticket.
 - Usar la base PostgreSQL aislada de Compose y datos sintéticos. Registrar el
   fallo esperado y la ejecución exitosa de cada prueba de aceptación. La
   [lista de tareas](tasks.md) asigna los criterios a cada PR.
-- Probar la migración con un ticket creado bajo `0002` y verificar que puede
-  recibir una primera respuesta. Probar dos solicitudes simultáneas contra el
-  mismo ticket y comparar el registro persistido con la respuesta exitosa.
+- En T01, crear un ticket bajo `0002` con el esquema de esa revisión y verificar
+  que, tras migrar a `0003`, se puedan persistir el texto y la fecha de una primera
+  respuesta. En T02, cubrir el mismo caso por HTTP con un agente autorizado.
+- Probar dos solicitudes simultáneas contra el mismo ticket y comparar el
+  registro persistido con la respuesta exitosa. En una prueba de T02, retener
+  el bloqueo desde otra transacción. Confirmar en PostgreSQL que la conexión de
+  la petición está esperando por esa transacción, por ejemplo con
+  `pg_blocking_pids`. Solo entonces medir `clock_timestamp()` justo antes de
+  liberar la fila. `registered_at` debe ser igual o posterior a esa medición.
 - Al integrar, correr la suite completa de Compose, Ruff, el control de
   trazabilidad y la evaluación del spec. Usar una base limpia por corrida con
   el proyecto de pruebas dedicado.
