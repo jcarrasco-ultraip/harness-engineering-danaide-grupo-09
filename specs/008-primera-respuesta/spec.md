@@ -4,10 +4,10 @@
 
 ## Contexto
 
-El SLA de primera respuesta mide cuánto tarda soporte en dar al cliente una
-respuesta visible. El primer mensaje escrito por un agente autorizado cuenta desde
-el momento en que se registra, aunque sea un acuse de recibo. MDA-4 usará ese
-instante para calcular el cumplimiento.
+Al crearse un ticket, el sistema genera un mensaje automático de recepción
+visible en su detalle. Un agente de soporte retoma la atención en ese mismo
+ticket. MDA-4 usará el instante de registro del primer mensaje visible escrito
+por un agente autorizado como fecha de primera respuesta para el SLA.
 
 Los niveles de soporte van del 1 al 3, de menor a mayor. Un ticket de nivel 1
 admite respuestas de agentes de los niveles 1, 2 y 3. Para un ticket de nivel 2
@@ -18,18 +18,17 @@ pueden responder los agentes de nivel 3.
 
 - Como agente de soporte, quiero registrar la primera respuesta en un ticket de
   mi nivel o de un nivel inferior, aunque todavía esté sin asignar.
-- Como cliente, quiero ver en el detalle de mi ticket el primer mensaje que me
-  envió soporte y cuándo lo registró.
+- Como cliente, quiero ver en el detalle de mi ticket la confirmación de
+  recepción y, cuando soporte responda, su primer mensaje y la fecha de registro.
 
 ## Criterios
 
 - **R1.** CUANDO un agente de soporte autenticado de nivel igual o superior al de
   un ticket existente envíe un texto válido para un ticket que todavía no tiene
-  primera respuesta, el sistema DEBERÁ registrar el texto como primera respuesta
-  visible para el cliente, incluso si el texto es un acuse de recibo o el ticket
-  está sin asignar.
-- **R2.** CUANDO se registre la primera respuesta, el sistema DEBERÁ guardar el
-  instante de registro con zona horaria como fecha de primera respuesta para el SLA.
+  una respuesta de soporte, el sistema DEBERÁ registrar el texto como primera
+  respuesta visible para el cliente, incluso si el ticket está sin asignar.
+- **R2.** CUANDO se registre la primera respuesta de soporte, el sistema DEBERÁ
+  guardar ese instante con zona horaria como fecha de primera respuesta para el SLA.
 - **R3.** SI quien intenta registrar la primera respuesta carece de autenticación
   válida, tiene un rol distinto de soporte o es un agente de nivel inferior al
   del ticket, ENTONCES el sistema DEBERÁ denegar el registro.
@@ -49,11 +48,18 @@ pueden responder los agentes de nivel 3.
   ticket consulte el detalle de un ticket con primera respuesta, el sistema
   DEBERÁ mostrar el texto y la fecha registrados.
 - **R9.** CUANDO una identidad autorizada consulte por identificador un ticket
-  que todavía no tiene primera respuesta, el sistema DEBERÁ indicar que el ticket
-  sigue sin primera respuesta.
+  que todavía no tiene una respuesta de soporte, el sistema DEBERÁ indicar que
+  sigue pendiente la primera respuesta de soporte, aunque ya exista un acuse
+  automático.
 - **R10.** SI un cliente intenta consultar un ticket ajeno, ENTONCES el sistema
   DEBERÁ devolver la misma respuesta que para un ticket inexistente, sin revelar
   el texto, la fecha ni la existencia de una primera respuesta.
+- **R11.** CUANDO se cree un ticket, el sistema DEBERÁ generar un mensaje
+  automático asociado a ese ticket que confirme al cliente la recepción de su
+  solicitud, sin registrar una fecha de primera respuesta para el SLA.
+- **R12.** CUANDO una identidad autorizada consulte el detalle de un ticket con
+  acuse automático, el sistema DEBERÁ mostrar ese acuse tanto antes como después
+  de que soporte registre su primera respuesta.
 
 ## Fuera de alcance
 
