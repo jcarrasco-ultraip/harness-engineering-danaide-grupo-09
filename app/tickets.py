@@ -3,7 +3,6 @@
 from collections import Counter
 from datetime import UTC, datetime
 from functools import partial
-from json import JSONDecodeError
 import logging
 import re
 from typing import Annotated
@@ -29,6 +28,8 @@ _AUTHENTICATION_REQUIRED = "authentication_required"
 _FORBIDDEN = "forbidden"
 _TICKET_NOT_FOUND = "ticket_not_found"
 _TICKET_CREATION_FAILED = "ticket_creation_failed"
+_TICKET_CLOSED = "ticket_closed"
+_FIRST_RESPONSE_EXISTS = "first_response_exists"
 _BEARER_CHALLENGE = "Bearer"
 _MAX_BIGINT = 2**63 - 1
 _DATE_FILTER_PATTERN = re.compile(
@@ -83,6 +84,15 @@ def require_ticket_access(
 
 
 TicketIdentity = Annotated[AuthenticatedIdentity, Depends(require_ticket_access)]
+
+
+def require_support_level(identity: TicketIdentity) -> int:
+    if identity.role != "support" or identity.support_level is None:
+        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+    return identity.support_level
+
+
+SupportLevel = Annotated[int, Depends(require_support_level)]
 
 
 class TicketCreationRequest(BaseModel):
@@ -146,6 +156,30 @@ class TicketResponse(BaseModel):
         )
 
 
+class FirstResponseRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Text must not be blank")
+        if "\x00" in value:
+            raise ValueError("Text must not contain NUL characters")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("Text must be valid UTF-8") from None
+        return value
+
+
+class FirstResponse(BaseModel):
+    text: str
+    registered_at: datetime
+
+
 TicketPage = Annotated[int, Field(ge=1)]
 TicketPageSize = Annotated[int, Field(ge=1, le=100)]
 
@@ -159,12 +193,30 @@ class TicketListResponse(BaseModel):
 
 async def read_ticket_creation(request: Request, _identity: TicketIdentity) -> object:
     """Parse JSON only after the ticket access check has succeeded."""
+    return await _read_ticket_json(request)
+
+
+async def _read_ticket_json(request: Request) -> object:
     try:
         return await request.json()
-    except (JSONDecodeError, UnicodeDecodeError):
+    except ValueError:
+        # The JSON decoder also uses ValueError for integers above its digit limit.
         raise RequestValidationError(
             [{"type": "json_invalid", "loc": ("body",), "msg": "Body must be valid JSON"}]
         ) from None
+
+
+async def read_first_response(request: Request, _support_level: SupportLevel) -> FirstResponseRequest:
+    body = await _read_ticket_json(request)
+    if isinstance(body, dict) and body.keys() - FirstResponseRequest.model_fields.keys():
+        raise RequestValidationError(
+            [{"type": "extra_forbidden", "loc": ("body",), "msg": "Unknown fields are not permitted"}]
+        )
+    try:
+        return FirstResponseRequest.model_validate(body)
+    except ValidationError as error:
+        errors = error.errors(include_input=False, include_context=False, include_url=False)
+        raise RequestValidationError([{**item, "loc": ("body", *item["loc"])} for item in errors]) from None
 
 
 def _validate_ticket_creation(
@@ -289,6 +341,7 @@ def create_ticket(
                     category_id=category_id,
                     priority=payload.priority,
                     description=payload.description,
+                    receipt_acknowledged=True,
                 )
                 .returning(Ticket.__table__)
             ).one()
@@ -306,6 +359,65 @@ def _decimal_digits(value: str, *, label: str) -> str:
     if not re.fullmatch(r"[0-9]+", value):
         raise ValueError(f"{label} must use decimal digits")
     return value.lstrip("0") or "0"
+
+
+TicketId = Annotated[
+    int,
+    Path(gt=0, le=_MAX_BIGINT, description="Positive ticket ID written with decimal digits."),
+    BeforeValidator(partial(_decimal_digits, label="Ticket ID")),
+]
+
+
+@router.post(
+    "/{id}/first-response",
+    status_code=201,
+    responses={
+        404: {"description": "Ticket not found.", "content": _coded_error_content(_TICKET_NOT_FOUND)},
+        409: {
+            "description": "The ticket is closed or already has a first response.",
+            "content": _coded_error_content(_TICKET_CLOSED, _FIRST_RESPONSE_EXISTS),
+        },
+        422: {"model": TicketCreationValidationError, "description": "Invalid first response or ticket ID."},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": FirstResponseRequest.model_json_schema()}},
+        },
+    },
+)
+def register_first_response(
+    support_level: SupportLevel,
+    id: TicketId,
+    payload: Annotated[FirstResponseRequest, Depends(read_first_response)],
+) -> FirstResponse:
+    engine = create_engine(get_database_url(), hide_parameters=True)
+    try:
+        with engine.begin() as connection:
+            ticket = connection.execute(
+                select(Ticket.level, Ticket.status, Ticket.first_response_at)
+                .where(Ticket.id == id)
+                .with_for_update()
+            ).one_or_none()
+            if ticket is None:
+                raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
+            if support_level < ticket.level:
+                raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+            if ticket.status != "abierto":
+                raise HTTPException(status_code=409, detail={"code": _TICKET_CLOSED})
+            if ticket.first_response_at is not None:
+                raise HTTPException(status_code=409, detail={"code": _FIRST_RESPONSE_EXISTS})
+
+            registered_at = connection.execute(
+                Ticket.__table__.update()
+                .where(Ticket.id == id)
+                .values(first_response_text=payload.text, first_response_at=func.clock_timestamp())
+                .returning(Ticket.first_response_at)
+            ).scalar_one()
+    finally:
+        engine.dispose()
+
+    return FirstResponse(text=payload.text, registered_at=registered_at.astimezone(UTC))
 
 
 class TicketListPagination(BaseModel):
@@ -593,11 +705,7 @@ def list_tickets(
 )
 def get_ticket(
     identity: TicketIdentity,
-    id: Annotated[
-        int,
-        Path(gt=0, le=_MAX_BIGINT, description="Positive ticket ID written with decimal digits."),
-        BeforeValidator(partial(_decimal_digits, label="Ticket ID")),
-    ],
+    id: TicketId,
 ) -> TicketResponse:
     statement = _TICKET_WITH_CATEGORY.where(Ticket.id == id)
     engine = create_engine(get_database_url(), hide_parameters=True)
