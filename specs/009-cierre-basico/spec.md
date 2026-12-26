@@ -5,7 +5,8 @@
 ## Contexto
 
 El cierre registra el instante que MDA-4 usará para medir la resolución.
-Cerrar un ticket sin primera respuesta deja esa fecha vacía. Una vez cerrado,
+Si se cierra sin primera respuesta, se registra la fecha de resolución y la
+primera respuesta sigue ausente. Una vez cerrado el ticket,
 [MDA-8, R6](../008-primera-respuesta/spec.md#criterios) impide responderlo.
 
 ### Decisiones
@@ -35,12 +36,13 @@ Cerrar un ticket sin primera respuesta deja esa fecha vacía. Una vez cerrado,
 - **R4.** SI quien solicita el cierre carece de autenticación válida, tiene un
   rol distinto de soporte o es agente de nivel inferior al del ticket, ENTONCES
   el sistema DEBERÁ denegar el cierre sin modificar el ticket.
-- **R5.** SI un agente autenticado solicita cerrar un ticket inexistente,
-  ENTONCES el sistema DEBERÁ informar que el ticket no fue encontrado.
+- **R5.** SI un agente de soporte autenticado solicita cerrar un ticket
+  inexistente, ENTONCES el sistema DEBERÁ informar que el ticket no fue encontrado.
 - **R6.** SI un agente autorizado solicita cerrar un ticket ya cerrado,
   ENTONCES el sistema DEBERÁ rechazar el cierre y conservar la fecha original.
 - **R7.** CUANDO coincidan varias solicitudes válidas de cierre del mismo
-  ticket abierto, el sistema DEBERÁ aceptar un único cierre con su respectiva fecha.
+  ticket abierto, el sistema DEBERÁ aceptar un único cierre y rechazar los demás
+  sin alterar la fecha registrada.
 - **R8.** CUANDO una identidad autorizada consulte el detalle de un ticket,
   el sistema DEBERÁ mostrar la fecha de resolución si está cerrado o indicar
   que aún no tiene fecha de resolución si está abierto.
