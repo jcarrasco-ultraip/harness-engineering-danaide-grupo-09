@@ -29,7 +29,7 @@ def response_detail_context(auth_context, valid_ticket_payload):
 def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_response(response_detail_context):
     client, engine, headers, created = response_detail_context
     path = f"/tickets/{created['id']}"
-    pending = {**created, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None}
+    pending = {**created, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None}
     for role in ("owner", "support"):
         response = client.get(path, headers=headers[role])
         assert response.status_code == 200
