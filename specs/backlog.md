@@ -27,11 +27,9 @@ Las historias se enlazan a su sección en el README.
   todavía está sin asignar.
 
 - [ ] **009 — MDA-9: Cierre básico para el SLA de resolución.**
-  [Historia](../README.md#mda-9--cierre-básico-para-el-sla-de-resolución).
+  [Historia](../README.md#mda-9--cierre-básico-para-el-sla-de-resolución) → [spec](009-cierre-basico/spec.md).
   Recorte de MDA-3. Permitir que soporte cierre un ticket abierto y registre la
   fecha de cierre como fecha de resolución para el SLA.
-  Antes del spec: definir qué agentes pueden cerrar el ticket y validar la
-  transición de abierto a cerrado.
 
 - [ ] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
   [Historia](../README.md#historias-cargadas-en-jira).
