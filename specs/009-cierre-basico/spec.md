@@ -5,7 +5,8 @@
 ## Contexto
 
 El cierre registra el instante que MDA-4 usará para medir la resolución.
-La primera respuesta y la resolución son hechos independientes.
+Cerrar un ticket sin primera respuesta deja esa fecha vacía. Una vez cerrado,
+[MDA-8, R6](../008-primera-respuesta/spec.md#criterios) impide responderlo.
 
 ### Decisiones
 
@@ -43,6 +44,10 @@ La primera respuesta y la resolución son hechos independientes.
 - **R8.** CUANDO una identidad autorizada consulte el detalle de un ticket,
   el sistema DEBERÁ mostrar la fecha de resolución si está cerrado o indicar
   que aún no tiene fecha de resolución si está abierto.
+- **R9.** CUANDO coincidan un cierre válido y una primera respuesta válida
+  sobre el mismo ticket abierto, el sistema DEBERÁ cerrar el ticket y conservar
+  la respuesta solo si se registró antes del cierre. Si el cierre se registra
+  primero, la solicitud de respuesta se rechaza según MDA-8, R6.
 
 ## Fuera de alcance
 
