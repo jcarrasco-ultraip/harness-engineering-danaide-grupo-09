@@ -12,17 +12,17 @@ base con la versión integrada de MDA-9.
 
 Partir de la rama de fase. Cubre R1–R6 y R8.
 
-- [ ] Probar los pasos 1 → 2 y 2 → 3 con agentes de nivel igual y superior
+- [x] Probar los pasos 1 → 2 y 2 → 3 con agentes de nivel igual y superior
   al de origen. Incluir un ticket sin asignar y sin respuesta, y otro asignado
   con primera respuesta. Verificar que solo cambien nivel y asignación.
-- [ ] Probar sesión inválida, cliente, operaciones, nivel insuficiente,
+- [x] Probar sesión inválida, cliente, operaciones, nivel insuficiente,
   identificador inválido, ticket inexistente, cerrado y de nivel máximo.
   Verificar que los roles sin permiso no distingan tickets existentes de
   inexistentes.
-- [ ] Probar destino ausente, tipo incorrecto, valor fuera de rango, campos
+- [x] Probar destino ausente, tipo incorrecto, valor fuera de rango, campos
   extra, salto y reintento. Repetir el destino 2 con un agente de nivel 2
   para comprobar el conflicto sin perder autorización.
-- [ ] Implementar la operación y documentar sus respuestas en OpenAPI.
+- [x] Implementar la operación y documentar sus respuestas en OpenAPI.
   Verificar nivel y asignación en detalle y listado para soporte y cliente
   titular, respetando filtros, paginación y aislamiento entre clientes.
 
