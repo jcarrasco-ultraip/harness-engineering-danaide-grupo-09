@@ -374,6 +374,51 @@ TicketId = Annotated[
 ]
 
 
+def _lock_open_ticket(connection: Connection, ticket_id: int, support_level: int) -> Row:
+    ticket = connection.execute(
+        select(Ticket.level, Ticket.status, Ticket.first_response_at)
+        .where(Ticket.id == ticket_id)
+        .with_for_update()
+    ).one_or_none()
+    if ticket is None:
+        raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
+    if support_level < ticket.level:
+        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+    if ticket.status != "abierto":
+        raise HTTPException(status_code=409, detail={"code": _TICKET_CLOSED})
+    return ticket
+
+
+class TicketClosure(BaseModel):
+    status: str
+    closed_at: datetime
+
+
+@router.post(
+    "/{id}/close",
+    responses={
+        404: {"description": "Ticket not found.", "content": _coded_error_content(_TICKET_NOT_FOUND)},
+        409: {"description": "The ticket is already closed.", "content": _coded_error_content(_TICKET_CLOSED)},
+        422: {"model": TicketCreationValidationError, "description": "Invalid ticket ID."},
+    },
+)
+def close_ticket(support_level: SupportLevel, id: TicketId) -> TicketClosure:
+    engine = create_engine(get_database_url(), hide_parameters=True)
+    try:
+        with engine.begin() as connection:
+            _lock_open_ticket(connection, id, support_level)
+            closed = connection.execute(
+                Ticket.__table__.update()
+                .where(Ticket.id == id)
+                .values(status="cerrado", closed_at=func.clock_timestamp())
+                .returning(Ticket.status, Ticket.closed_at)
+            ).one()
+    finally:
+        engine.dispose()
+
+    return TicketClosure(status=closed.status, closed_at=closed.closed_at.astimezone(UTC))
+
+
 @router.post(
     "/{id}/first-response",
     status_code=201,
@@ -400,17 +445,7 @@ def register_first_response(
     engine = create_engine(get_database_url(), hide_parameters=True)
     try:
         with engine.begin() as connection:
-            ticket = connection.execute(
-                select(Ticket.level, Ticket.status, Ticket.first_response_at)
-                .where(Ticket.id == id)
-                .with_for_update()
-            ).one_or_none()
-            if ticket is None:
-                raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
-            if support_level < ticket.level:
-                raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
-            if ticket.status != "abierto":
-                raise HTTPException(status_code=409, detail={"code": _TICKET_CLOSED})
+            ticket = _lock_open_ticket(connection, id, support_level)
             if ticket.first_response_at is not None:
                 raise HTTPException(status_code=409, detail={"code": _FIRST_RESPONSE_EXISTS})
 
