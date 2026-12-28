@@ -289,6 +289,7 @@ def create_ticket(
                     category_id=category_id,
                     priority=payload.priority,
                     description=payload.description,
+                    receipt_acknowledged=True,
                 )
                 .returning(Ticket.__table__)
             ).one()
