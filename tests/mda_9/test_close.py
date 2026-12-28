@@ -169,7 +169,9 @@ def _race_on_ticket(close_context, first, second):
 
         responses = [request.result(timeout=10) for request in requests]
 
-    return responses, before_release, ticket_rows(engine)[0]
+    with engine.connect() as connection:
+        ticket = connection.execute(select(Ticket.__table__).where(Ticket.id == ticket_id)).one()
+    return responses, before_release, ticket
 
 
 def test_r2_r7_concurrent_closes_record_one_date_after_waiting(close_context):
