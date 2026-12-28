@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import socket
@@ -82,6 +83,17 @@ def test_r16_ticket_survives_api_restart(
         detail = client.get(f"/tickets/{expected['id']}", headers=headers)
 
     assert detail.status_code == 200, detail.text
+    created_at = datetime.fromisoformat(expected["created_at"])
     assert detail.json() == {
         **expected, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None,
+        "sla": {
+            "first_response": {
+                "due_at": (created_at + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+                "status": "pendiente",
+            },
+            "resolution": {
+                "due_at": (created_at + timedelta(hours=8)).isoformat().replace("+00:00", "Z"),
+                "status": "pendiente",
+            },
+        },
     }
