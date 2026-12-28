@@ -50,7 +50,9 @@ def test_r12_r13_ticket_detail_returns_the_complete_created_ticket(detail_contex
         response = client.get(f"/tickets/{expected['id']}", headers=headers)
 
         assert response.status_code == 200
-        assert response.json() == expected
+        assert response.json() == {
+            **expected, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None,
+        }
 
     assert ticket_rows(engine) == before
 
@@ -134,14 +136,21 @@ def test_ticket_detail_authenticates_and_authorizes_before_validating_id(auth_co
     assert operations.json() == {"detail": {"code": "forbidden"}}
 
 
-def test_ticket_detail_documents_the_shared_ticket_and_error_contract() -> None:
-    paths = app.openapi()["paths"]
+def test_ticket_detail_documents_the_ticket_and_error_contract() -> None:
+    schema = app.openapi()
+    paths = schema["paths"]
     detail = paths["/tickets/{id}"]["get"]
     responses = detail["responses"]
     assert set(responses) == {"200", "401", "403", "404", "422", "500"}
     unexpected = responses["500"]["content"]["application/json"]["schema"]
     assert unexpected["properties"]["detail"]["properties"]["code"]["const"] == "internal_error"
-    assert responses["200"]["content"] == paths["/tickets"]["post"]["responses"]["201"]["content"]
+    schemas = schema["components"]["schemas"]
+    detail_ref = responses["200"]["content"]["application/json"]["schema"]["$ref"]
+    creation_ref = paths["/tickets"]["post"]["responses"]["201"]["content"]["application/json"]["schema"]["$ref"]
+    detail_fields = schemas[detail_ref.rsplit("/", 1)[-1]]["properties"]
+    creation_fields = schemas[creation_ref.rsplit("/", 1)[-1]]["properties"]
+    assert set(detail_fields) == set(creation_fields) | {"receipt_acknowledgment", "first_response"}
+    assert {field: detail_fields[field] for field in creation_fields} == creation_fields
 
     (parameter,) = detail["parameters"]
     assert parameter["name"] == "id"
