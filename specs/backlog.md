@@ -36,12 +36,9 @@ Las historias se enlazan a su sección en el README.
   Entregar escalamiento manual entre niveles antes de automatizarlo por SLA.
 
 - [ ] **005 — MDA-4: SLA por prioridad.**
-  [Historia](../README.md#historias-cargadas-en-jira).
+  [Historia](../README.md#historias-cargadas-en-jira) → [spec](005-sla-por-prioridad/spec.md).
   Calcular los vencimientos de primera respuesta y resolución por prioridad y
   determinar su cumplimiento con las fechas que registran las fases 008 y 009.
-  Antes del spec: definir duraciones, horario corrido o hábil, inicio, pausas,
-  criterio de cumplimiento, efecto de los cambios de prioridad y tratamiento de
-  los tickets ya creados.
 
 - [ ] **006 — MDA-6: SLA vencido: marcar el ticket y escalarlo.**
   [Historia](../README.md#historias-cargadas-en-jira).
