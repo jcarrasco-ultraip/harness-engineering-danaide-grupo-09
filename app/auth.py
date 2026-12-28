@@ -35,6 +35,7 @@ class AuthenticatedIdentity:
     identity_id: int
     role: str
     client_id: int | None
+    support_level: int | None = None
 
 
 def _hash_session_token(access_token: str) -> str:
@@ -87,7 +88,7 @@ def find_active_session_identity(access_token: str) -> AuthenticatedIdentity | N
     try:
         with engine.connect() as connection:
             identity = connection.execute(
-                select(Identity.id, Identity.role, Identity.client_id, Session.expires_at)
+                select(Identity.id, Identity.role, Identity.client_id, Identity.support_level, Session.expires_at)
                 .join(Session, Session.identity_id == Identity.id)
                 .where(Session.token_hash == _hash_session_token(access_token))
             ).one_or_none()
@@ -97,7 +98,10 @@ def find_active_session_identity(access_token: str) -> AuthenticatedIdentity | N
     if identity is None or identity.expires_at <= datetime.now(UTC):
         return None
     return AuthenticatedIdentity(
-        identity_id=identity.id, role=identity.role, client_id=identity.client_id
+        identity_id=identity.id,
+        role=identity.role,
+        client_id=identity.client_id,
+        support_level=identity.support_level,
     )
 
 
