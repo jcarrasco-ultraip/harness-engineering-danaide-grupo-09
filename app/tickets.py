@@ -184,6 +184,7 @@ class FirstResponse(BaseModel):
 class TicketDetailResponse(TicketResponse):
     receipt_acknowledgment: str | None
     first_response: FirstResponse | None
+    closed_at: datetime | None
 
 
 TicketPage = Annotated[int, Field(ge=1)]
@@ -757,7 +758,7 @@ def get_ticket(
     id: TicketId,
 ) -> TicketDetailResponse:
     statement = _TICKET_WITH_CATEGORY.add_columns(
-        Ticket.receipt_acknowledged, Ticket.first_response_text, Ticket.first_response_at,
+        Ticket.receipt_acknowledged, Ticket.first_response_text, Ticket.first_response_at, Ticket.closed_at,
     ).where(Ticket.id == id)
     engine = create_engine(get_database_url(), hide_parameters=True)
     try:
@@ -778,4 +779,5 @@ def get_ticket(
         **ticket.model_dump(),
         receipt_acknowledgment=_RECEIPT_MESSAGE if row.receipt_acknowledged else None,
         first_response=first_response,
+        closed_at=row.closed_at.astimezone(UTC) if row.closed_at is not None else None,
     )
