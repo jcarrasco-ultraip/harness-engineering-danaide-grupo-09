@@ -28,7 +28,7 @@ Las historias se enlazan a su sección en el README.
   Integrada mediante el [PR #26](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/26)
   el 28 de diciembre de 2026.
 
-- [ ] **009 — MDA-9: Cierre básico para el SLA de resolución.**
+- [x] **009 — MDA-9: Cierre básico para el SLA de resolución.**
   [Historia](../README.md#mda-9--cierre-básico-para-el-sla-de-resolución) → [spec](009-cierre-basico/spec.md).
   Recorte de MDA-3. Permitir que soporte cierre un ticket abierto y registre la
   fecha de cierre como fecha de resolución para el SLA.
