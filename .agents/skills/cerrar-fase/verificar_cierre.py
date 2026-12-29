@@ -1,12 +1,10 @@
-"""Verifica la fase y marca el backlog solo si cada criterio tiene un test aprobado.
+"""Verifica la fase. Con --marcar incluye el cierre en el backlog del PR.
 
-Uso: python .agents/skills/cerrar-fase/verificar_cierre.py
+Uso: python .agents/skills/cerrar-fase/verificar_cierre.py [--marcar]
 Los tests acreditan criterios de su propia fase según las rutas y los prefijos del gate
 de trazabilidad. La revisión humana sigue siendo necesaria para verificar su contenido.
-
-Ajustar al repo del grupo: COMANDO_TESTS (abajo). Si pytest no corre o falla, el verificador
-igual lista qué criterios tienen un test con su nombre y cuáles no, y no marca nada.
 """
+import argparse
 import subprocess
 import sys
 import tempfile
@@ -26,12 +24,23 @@ from trazabilidad import (  # noqa: E402
     tests_definidos,
 )
 
-# Comando de la suite completa. El verificador le agrega las opciones del reporte al final.
-# Con Docker, por ejemplo: ['docker', 'compose', 'run', '--rm', '-v', '{tmp}:/tmp/cierre', 'api',
-# 'pytest', 'tests', '-q'] y REPORTE_EN_CONTENEDOR = '/tmp/cierre/pytest.xml'.
-COMANDO_TESTS = [sys.executable, '-m', 'pytest', 'tests', '-q']
 CARPETA_TESTS = 'tests'
-REPORTE_EN_CONTENEDOR = None  # ruta del reporte vista desde el comando, si no corre local
+
+
+def correr_suite(root, report):
+    # xunit1 incluye la ruta relativa y el prefijo vacío estabiliza el nombre del módulo.
+    pytest = ['-m', 'pytest', 'tests', '-q', '--rootdir=.', '--junit-prefix=', '-o', 'junit_family=xunit1']
+    if not (root / 'compose.yaml').is_file():  # Repositorios sintéticos de las pruebas del harness.
+        return subprocess.run([sys.executable, *pytest, f'--junitxml={report}'], cwd=root, check=False)
+
+    compose = ['docker', 'compose', '--project-name', report.parent.name, '--profile', 'test']
+    try:
+        return subprocess.run([
+            *compose, 'run', '--build', '--rm', '-v', f'{report.parent}:/tmp/cierre',
+            'test', 'python', *pytest, '--junitxml=/tmp/cierre/pytest.xml',
+        ], cwd=root, check=False)
+    finally:
+        subprocess.run([*compose, 'down'], cwd=root, check=True)
 
 
 def fail(message):
@@ -55,6 +64,9 @@ def tests_de_fase(key, carpeta, root):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--marcar', action='store_true', help='marcar la fase si pasan todos los controles')
+    args = parser.parse_args()
     root = Path.cwd()
     branch = subprocess.run(['git', 'branch', '--show-current'], cwd=root, text=True,
                             capture_output=True, check=False)
@@ -70,8 +82,6 @@ def main():
     if len(casillas) != 1:
         return fail(f'se esperaba una casilla de {key}; encontradas: {len(casillas)}')
     tachada, enlaces, marca = casillas[0]
-    if tachada:
-        return fail(f'la casilla de {key} ya está marcada')
     try:
         spec = spec_de(key, enlaces)
         if spec is None:
@@ -87,15 +97,9 @@ def main():
     detalle = f'con test por nombre: {lista(con_nombre)}; sin test: {lista(expected - con_nombre)}'
     with tempfile.TemporaryDirectory(prefix='cierre-fase-') as tmp:
         report = Path(tmp) / 'pytest.xml'
-        destino = REPORTE_EN_CONTENEDOR or str(report)
-        # xunit1 incluye «file» relativo al repo. «classname» identifica el módulo y,
-        # cuando corresponde, la clase. El prefijo vacío mantiene ese formato estable.
-        comando = [parte.replace('{tmp}', tmp) for parte in COMANDO_TESTS] + [
-            '--rootdir=.', '--junit-prefix=', '-o', 'junit_family=xunit1', f'--junitxml={destino}',
-        ]
         try:
-            result = subprocess.run(comando, cwd=root, check=False)
-        except OSError as exc:
+            result = correr_suite(root, report)
+        except (OSError, subprocess.CalledProcessError) as exc:
             return fail(f'no se pudo correr los tests ({exc}). Sin correr: {detalle}')
         if result.returncode != 0 or not report.is_file():
             return fail(f'los tests fallaron o no produjeron reporte (código {result.returncode}). '
@@ -118,8 +122,10 @@ def main():
             return fail(f'sin test aprobado: {lista(missing)}')
     if not backlog.is_file() or backlog.read_bytes().decode('utf-8') != content:
         return fail('specs/backlog.md cambió durante la verificación')
-    backlog.write_text(content[:marca] + 'x' + content[marca + 1:], encoding='utf-8', newline='')
-    print(f'{key}: pytest aprobado y un test aprobado por criterio; backlog marcado. Revisar los tests antes del PR.')
+    if args.marcar and not tachada:
+        backlog.write_text(content[:marca] + 'x' + content[marca + 1:], encoding='utf-8', newline='')
+        print(f'{key}: backlog marcado.')
+    print(f'{key}: pytest aprobado y un test aprobado por criterio. Revisar los tests antes del merge.')
     return 0
 
 

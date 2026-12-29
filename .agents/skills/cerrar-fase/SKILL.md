@@ -1,46 +1,31 @@
 ---
 name: cerrar-fase
-description: Cierra la fase en curso. Verifica que cada criterio R<n> del spec tenga su test y que los tests pasen, marca la casilla en specs/backlog.md, arma el PR con la tabla de trazabilidad y propone el replanning. Usar cuando el equipo dice "cerrá la fase", "armá el PR" o "terminamos MDA-n".
+description: Verifica la fase integrada, incluye el cierre del backlog en su PR y prepara la revisión final. Usar cuando el equipo dice "cerrá la fase" o "terminamos MDA-n".
 ---
 
 # Cerrar fase
 
-Lleva una fase terminada hasta el PR. **No mergea**: el merge lo hace una persona del grupo después
-de revisar.
-
-> Ajustar al repo del grupo: el comando y la carpeta de tests van en `COMANDO_TESTS` y
-> `CARPETA_TESTS`, al principio de `verificar_cierre.py` (con Docker, ahí va el comando del compose).
-
-Instalá el parser CommonMark con `python -m pip install -r requirements-harness.txt`
-en el entorno que ejecutará el verificador.
-
-## Pasos
-
-1. **Fase.** Sacar la historia `MDA-n` del nombre de la rama y buscar su spec en
-   `specs/*/spec.md`. Si no hay spec, frenar: sin spec no hay fase que cerrar.
-2. **Verificación.** Ejecutar `python .agents/skills/cerrar-fase/verificar_cierre.py`. Este comando
-   identifica la fase y el spec, corre los tests, comprueba un test aprobado por cada criterio y
-   recién entonces marca la casilla del backlog. No marques la casilla por otra vía.
-3. **Si dice «NO SE CIERRA».** Mostrar su salida: qué criterios tienen test y cuáles no, o por qué
-   no corrieron los tests. Para los criterios sin test, proponer el nombre de cada test
-   (`test_r<n>_<qué verifica>`) sin escribirlos: se escriben solo con OK explícito, y después se
-   vuelve al paso 2. **Terminar ahí:** no marcar la casilla y no preparar ni abrir un PR de cierre,
-   aunque pidan anotar los faltantes en el PR. Una excepción necesita cambiar primero el proceso con
-   el equipo; una respuesta ambigua no autoriza a cerrar.
-4. **Backlog.** La casilla la marca el verificador solo cuando todos los controles pasaron. Verificar
-   el diff antes de seguir. La correspondencia por nombre no prueba que un test sea correcto: el
-   revisor debe leerlo y compararlo con el criterio.
-5. **PR.** Escribir el cuerpo del PR:
-   - historia y link al spec;
-   - la tabla de trazabilidad;
-   - decisiones y desvíos: lo que el código descubrió y el spec no decía, y qué se hizo (reintentar,
-     replanear o escalar);
-   - qué tiene que mirar quien revisa.
-
-   El PR va **contra el main del fork**, no contra el repo de la cursada. Con `gh` disponible, sacar
-   el fork de `git remote get-url origin` y usar
-   `gh pr create --repo <usuario>/<fork> --base main --title "MDA-n: <título>" --body-file <archivo>`.
-   Sin `--repo`, con un remoto `upstream`, `gh` puede apuntar al repo de la cursada. Si no hay `gh`,
-   mostrar el cuerpo para pegarlo y recordar que en la web la *base repository* es el fork.
-6. **Replanning.** Releer las fases que siguen en el backlog y proponer cambios de orden o de tamaño,
-   con una línea de por qué. No cambiar el backlog sin OK del equipo.
+1. **Fase.** Identificá el PR de la fase indicada o de la rama actual en el fork
+   de `origin`. Confirmá la clave MDA, el spec y la rama de integración. Si hay
+   ambigüedad, pedí el número de PR. Si ya se integró, comprobá la casilla en
+   `main` e informá cualquier discrepancia sin duplicar el PR.
+2. **Tareas.** Usá `$revisar-tareas` para cotejar `tasks.md` con los PRs de esa
+   fase y revisar los pendientes en orden de dependencias. Si el equipo autorizó
+   integrar, hacelo con los controles de ese skill. Frená si falta integrar
+   alguna tarea o si el PR de fase todavía apunta a una base provisional.
+3. **Revisión.** Trabajá en la rama de fase actualizada y usá `$revisar-tareas` sobre el diff
+   completo contra `main` del fork. Verificá cada criterio contra el contenido de
+   sus tests. Si hay bloqueos, informalos y frená.
+4. **Verificación.** Desde la raíz, con Docker Compose y las dependencias de
+   `requirements-harness.txt`, ejecutá
+   `python .agents/skills/cerrar-fase/verificar_cierre.py --marcar`.
+   Sin `--marcar` solo verifica. Si dice «NO SE CIERRA», mostrá el diagnóstico,
+   proponé los tests faltantes y frená sin preparar el cierre.
+5. **Backlog y PR.** Revisá que solo cambie la casilla de la fase. Incluí ese
+   cambio en un commit y publicalo en la rama de integración. Actualizá el PR existente con historia,
+   spec, tareas, trazabilidad, evidencia, desvíos y puntos a revisar.
+   Usá `gh pr edit <número> --repo <fork> --body-file <archivo>`.
+6. **Cierre.** Dejá el PR listo para revisión de otro integrante. El equipo
+   integra con CI aprobada. El merge a `main` hace efectivo el cierre.
+   Tras el merge verificá la casilla y proponé ajustes a las fases siguientes solo
+   si hay motivos. No cambies su orden o tamaño sin acuerdo.

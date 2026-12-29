@@ -30,12 +30,14 @@ class CierreTest(unittest.TestCase):
         archivo.parent.mkdir(parents=True, exist_ok=True)
         archivo.write_text(codigo, encoding='utf-8')
 
-    def verificar(self, test_code, expected):
+    def verificar(self, test_code, expected, marcar=True):
         if test_code is not None:
             self.escribir_tests('mda_2/test_demo.py', test_code)
-        result = subprocess.run([sys.executable, str(SCRIPT)], cwd=self.root, capture_output=True)
+        args = ['--marcar'] if marcar else []
+        result = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.root, capture_output=True)
         self.assertEqual(result.returncode == 0, expected, result.stderr.decode(errors='replace'))
-        self.assertEqual('[x]' in self.backlog.read_text(encoding='utf-8'), expected)
+        if marcar:
+            self.assertEqual('[x]' in self.backlog.read_text(encoding='utf-8'), expected)
         return result.stderr.decode(errors='replace')
 
     def verificar_gate(self, expected):
@@ -59,6 +61,18 @@ class CierreTest(unittest.TestCase):
 
     def test_omitido(self):
         self.verificar('import pytest\ndef test_r1_ok(): assert True\n@pytest.mark.skip(reason="no")\ndef test_r2_skip(): pass\n', False)
+
+    def test_por_defecto_verifica_sin_modificar_el_backlog(self):
+        antes = self.backlog.read_bytes()
+        self.verificar('def test_r1_r2_ok(): pass\n', True, marcar=False)
+        self.assertEqual(self.backlog.read_bytes(), antes)
+
+    def test_se_puede_revalidar_el_pr_con_la_casilla_marcada(self):
+        self.verificar('def test_r1_r2_ok(): pass\n', True)
+        antes = self.backlog.read_bytes()
+        self.verificar(None, True, marcar=False)
+        self.verificar('def test_r1_r2_error(): assert False\n', False, marcar=False)
+        self.assertEqual(self.backlog.read_bytes(), antes)
 
     def test_aprobados(self):
         self.verificar('def test_r1_ok(): assert True\ndef test_r2_ok(): assert True\n', True)

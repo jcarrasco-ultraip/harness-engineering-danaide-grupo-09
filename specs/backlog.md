@@ -20,7 +20,7 @@ Las historias se enlazan a su sección en el README.
   el 11 de diciembre de 2026. Ver la
   [regularización excepcional del cierre](001-tickets/tasks.md#regularización-excepcional-del-cierre).
 
-- [ ] **008 — MDA-8: Primera respuesta al cliente.**
+- [x] **008 — MDA-8: Primera respuesta al cliente.**
   [Historia](../README.md#mda-8--primera-respuesta-al-cliente) → [spec](008-primera-respuesta/spec.md).
   Recorte de MDA-2. Permitir que soporte registre en un ticket existente la
   primera respuesta visible para el cliente y su fecha, incluso si el ticket
