@@ -49,7 +49,7 @@ que se describen en este backlog.
   los tickets ya creados.
 
 - [ ] **006 — MDA-6: Marcado y escalamiento automático.**
-  [Historia](#mda-6--marcado-y-escalamiento-automático).
+  [Historia](#mda-6--marcado-y-escalamiento-automático) → [spec](006-sla-vencido/spec.md).
   Depende de MDA-1, MDA-4 y MDA-5 integradas. Registrar ambos incumplimientos
   y escalar una sola vez por resolución vencida si el ticket está abierto
   y por debajo del nivel 3. MDA-4 y MDA-5 son independientes entre sí.
