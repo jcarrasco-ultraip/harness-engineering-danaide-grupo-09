@@ -20,6 +20,7 @@ from app.catalogs import CATEGORY_NAMES, TICKET_PRIORITIES
 from app.database import get_database_url
 from app.http import INTERNAL_ERROR_CODE, coded_error_content as _coded_error_content
 from app.models import Category, Client, Ticket
+from app.sla import SlaStatus, evaluate_sla
 
 
 logger = logging.getLogger(__name__)
@@ -181,10 +182,21 @@ class FirstResponse(BaseModel):
     registered_at: datetime
 
 
+class SlaMetricResponse(BaseModel):
+    due_at: datetime = Field(description="Original deadline in UTC.")
+    status: SlaStatus = Field(description="Compliance status when the ticket was read.")
+
+
+class TicketSlaResponse(BaseModel):
+    first_response: SlaMetricResponse = Field(description="SLA for the first support response.")
+    resolution: SlaMetricResponse = Field(description="SLA for ticket closure.")
+
+
 class TicketDetailResponse(TicketResponse):
     receipt_acknowledgment: str | None
     first_response: FirstResponse | None
     closed_at: datetime | None
+    sla: TicketSlaResponse
 
 
 TicketPage = Annotated[int, Field(ge=1)]
@@ -758,7 +770,13 @@ def get_ticket(
     id: TicketId,
 ) -> TicketDetailResponse:
     statement = _TICKET_WITH_CATEGORY.add_columns(
-        Ticket.receipt_acknowledged, Ticket.first_response_text, Ticket.first_response_at, Ticket.closed_at,
+        Ticket.receipt_acknowledged,
+        Ticket.first_response_text,
+        Ticket.first_response_at,
+        Ticket.closed_at,
+        Ticket.first_response_due_at,
+        Ticket.resolution_due_at,
+        func.statement_timestamp().label("evaluated_at"),
     ).where(Ticket.id == id)
     engine = create_engine(get_database_url(), hide_parameters=True)
     try:
@@ -775,9 +793,25 @@ def get_ticket(
         first_response = FirstResponse(
             text=row.first_response_text, registered_at=row.first_response_at.astimezone(UTC),
         )
+    sla = evaluate_sla(
+        first_response_due_at=row.first_response_due_at,
+        resolution_due_at=row.resolution_due_at,
+        first_response_at=row.first_response_at,
+        closed_at=row.closed_at,
+        is_closed=row.status == "cerrado",
+        evaluated_at=row.evaluated_at,
+    )
     return TicketDetailResponse(
         **ticket.model_dump(),
         receipt_acknowledgment=_RECEIPT_MESSAGE if row.receipt_acknowledged else None,
         first_response=first_response,
         closed_at=row.closed_at.astimezone(UTC) if row.closed_at is not None else None,
+        sla=TicketSlaResponse(
+            first_response=SlaMetricResponse(
+                due_at=row.first_response_due_at.astimezone(UTC), status=sla.first_response,
+            ),
+            resolution=SlaMetricResponse(
+                due_at=row.resolution_due_at.astimezone(UTC), status=sla.resolution,
+            ),
+        ),
     )
