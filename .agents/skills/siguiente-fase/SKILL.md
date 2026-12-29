@@ -1,26 +1,23 @@
 ---
 name: siguiente-fase
-description: Arranca la próxima fase del backlog. Toma la primera casilla sin marcar de specs/backlog.md, crea la rama de la fase, entrevista al equipo y escribe specs/NNN-<slug>/spec.md con criterios EARS. Usar cuando el equipo pide "¿qué sigue?", "arrancá la próxima fase" o "spec de la fase siguiente".
+description: Preparar o retomar una fase del backlog, acordar el spec y organizar sus tareas en un PR de fase. Usar al preguntar qué sigue o al iniciar o retomar una fase.
 ---
 
 # Siguiente fase
 
-Arranca una fase nueva, del backlog al spec. **No planifica ni escribe código**: termina cuando el
-spec está escrito y el equipo lo revisó.
-
-> Ajustar al repo del grupo: si sus rutas o nombres difieren (otra carpeta de specs, otro formato de
-> rama), cambiar este archivo, no el pedido al agente.
+Preparar la fase sin implementar. Al retomar, conservar lo acordado y continuar desde el primer paso pendiente.
 
 ## Pasos
 
-1. **Fase.** Leer `specs/backlog.md`. La fase es la primera casilla sin marcar (`- [ ]`). Anotar
-   el número de fase `NNN` que figura en la casilla, con sus ceros iniciales, la clave de la historia
-   `MDA-n` y su título. Si la fase anterior tiene una rama abierta sin mergear, avisar y frenar.
+1. **Fase.** Actualizar `origin/main` y leer allí `specs/backlog.md`. Tomar la primera casilla
+   sin marcar del tramo activo o retomar la fase indicada. Anotar el número `NNN` con sus ceros,
+   la clave `MDA-n` y el título. Consultar los PRs del fork de `origin` en todos los estados.
+   Si la fase ya se integró en `main` y sigue sin marcar, informar el desajuste sin recrearla.
 2. **Historia.** Abrir el enlace «Historia» de la casilla y leer la historia correspondiente a
    `MDA-n`.
-3. **Rama.** Desde la rama base del grupo (normalmente `main`, actualizada con `git pull`):
-   `git switch -c MDA-n-<slug>` (slug corto en minúsculas, con guiones). Si no está claro cuál es la
-   rama base, preguntar.
+3. **Rama.** Identificar la rama de integración y su PR por clave exacta y destino, distinguiendo
+   los PRs de tarea que apuntan a ella. Reutilizar la rama y el PR existentes. Ante ambigüedad,
+   preguntar. Solo para una fase nueva, usar `git switch -c MDA-n-<slug> --no-track origin/main`.
 4. **Contexto.** Leer `constitution.md` y los specs de las fases ya cerradas, para no repetir lo que
    ya está acordado ni contradecirlo.
 5. **Entrevista.** Hacer **una pregunta por vez**, como máximo cinco, solo sobre lo que la historia
@@ -32,25 +29,32 @@ spec está escrito y el equipo lo revisó.
    ```markdown
    # MDA-n — <título>
 
-   Historia: <link al issue o al README>.
+   Historia: <enlace a la historia de origen>.
 
    ## Contexto
    ## Historias
    ## Criterios
-   - **R1.** <EARS: When / While / If ... then / Where / The system shall ...>
+   - **R1.** CUANDO <evento>, el sistema DEBERÁ <resultado observable>.
    ## Fuera de alcance
    ## Preguntas abiertas
    ```
 
-   Un solo «shall» por criterio. Ids `R1`, `R2`, ... correlativos. Si un criterio no se puede testear,
+   Una sola obligación por criterio EARS. Ids `R1`, `R2`, ... correlativos. Si un criterio no se puede testear,
    reescribirlo o pasarlo a «Preguntas abiertas».
-7. **Backlog.** En la línea de la fase en `specs/backlog.md`, sumar `→ [spec](NNN-<slug>/spec.md)`.
-   No marcar la casilla: eso lo hace `cerrar-fase`.
-8. **Cierre.** Mostrar el spec y la lista de preguntas abiertas. Commit
-   `MDA-n: spec de <título>` y **frenar**. El plan arranca cuando una persona del equipo aprueba el
-   spec.
+7. **Backlog.** En la línea de la fase en `specs/backlog.md`, sumar `→ [spec](NNN-<slug>/spec.md)`
+   si falta. La casilla la marca `cerrar-fase`.
+8. **PR de fase.** Commit `MDA-n: spec de <título>`. Si falta el PR, abrir un borrador con
+   `gh pr create --repo <fork> --base main --head <rama-de-fase> --draft` tras publicar la rama.
+   Enlazar el spec, mostrar las preguntas abiertas y **esperar la aprobación del spec**.
+9. **Plan y tareas.** Con el spec acordado, resumir decisiones técnicas y validación en `plan.md`.
+   En `tasks.md` usar la tabla de MDA-8 (`Tarea | Depende de | Entrega y validación | Criterios`).
+   Cubrir todos los criterios, sin ciclos. Publicar ambos documentos en la rama de fase.
+   Cada Tnn tendrá una rama y un PR hacia la fase.
+10. **Continuación.** Cruzar las tareas con los PRs abiertos e integrados cuya base sea la rama
+    de fase. Mostrar qué tareas faltan, cuáles pueden hacerse en paralelo y qué dependencias
+    las bloquean. Para revisar e integrar las ya abiertas, usar `revisar-tareas`.
 
 ## Tamaño
 
-Si el spec pasa de unos 12 criterios, proponer partir la fase en dos y anotar la segunda en el
-backlog, debajo de la actual.
+Si el spec pasa de 12 criterios, proponer dividirlo. Esperar el acuerdo del equipo antes de
+cambiar el tamaño o el orden de las fases.
