@@ -21,16 +21,20 @@ que se describen en este backlog.
   el 11 de diciembre de 2026. Ver la
   [regularización excepcional del cierre](001-tickets/tasks.md#regularización-excepcional-del-cierre).
 
-- [ ] **008 — MDA-8: Primera respuesta al cliente.**
+- [x] **008 — MDA-8: Primera respuesta al cliente.**
   [Historia](../README.md#mda-8--primera-respuesta-al-cliente) → [spec](008-primera-respuesta/spec.md).
   Recorte de MDA-2. Permitir que soporte registre en un ticket existente la
   primera respuesta visible para el cliente y su fecha, incluso si el ticket
   todavía está sin asignar.
+  Integrada mediante el [PR #26](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/26)
+  el 28 de diciembre de 2026.
 
-- [ ] **009 — MDA-9: Cierre básico para el SLA de resolución.**
+- [x] **009 — MDA-9: Cierre básico para el SLA de resolución.**
   [Historia](../README.md#mda-9--cierre-básico-para-el-sla-de-resolución) → [spec](009-cierre-basico/spec.md).
   Recorte de MDA-3. Permitir que soporte cierre un ticket abierto y registre la
   fecha de cierre como fecha de resolución para el SLA.
+  Integrada en la rama de fase de MDA-5 desde `MDA-9-cierre-basico` (`8bfac03`).
+  El merge a `main` se sigue en el [PR #36](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/36).
 
 - [ ] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
   [Historia](../README.md#historias-cargadas-en-jira) → [spec](004-escalamiento-manual/spec.md).
