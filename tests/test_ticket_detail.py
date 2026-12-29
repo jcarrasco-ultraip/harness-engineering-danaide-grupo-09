@@ -169,6 +169,12 @@ def test_ticket_detail_documents_the_ticket_and_error_contract() -> None:
     creation_fields = schemas[creation_ref.rsplit("/", 1)[-1]]["properties"]
     assert set(detail_fields) == set(creation_fields) | {"receipt_acknowledgment", "first_response", "closed_at", "sla"}
     assert {field: detail_fields[field] for field in creation_fields} == creation_fields
+    assert "closed_at" in detail_schema["required"]
+    closed_at_types = detail_fields["closed_at"]["anyOf"]
+    assert len(closed_at_types) == 2
+    assert {"type": "string", "format": "date-time"} in closed_at_types
+    assert {"type": "null"} in closed_at_types
+
     assert "sla" in detail_schema["required"]
     sla = schemas[detail_fields["sla"]["$ref"].rsplit("/", 1)[-1]]
     assert set(sla["required"]) == set(sla["properties"]) == {"first_response", "resolution"}
