@@ -1,7 +1,6 @@
 from datetime import UTC, datetime
 
 import pytest
-from auth_helpers import login_as
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
@@ -42,14 +41,11 @@ def test_r11_migration_preserves_legacy_ticket_and_allows_first_response(
     assert answered_ticket["receipt_acknowledged"] is False
 
 
-def test_r11_ticket_creation_records_receipt_without_first_response(auth_context, valid_ticket_payload) -> None:
+def test_r11_ticket_creation_records_receipt_without_first_response(
+    auth_context, client_headers, valid_ticket_payload,
+) -> None:
     client, engine = auth_context
-    token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-
-    response = client.post(
-        "/tickets", headers={"Authorization": f"Bearer {token}"}, json=valid_ticket_payload,
-    )
-
+    response = client.post("/tickets", headers=client_headers, json=valid_ticket_payload)
     assert response.status_code == 201
     with engine.connect() as connection:
         ticket = connection.execute(

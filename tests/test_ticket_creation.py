@@ -5,7 +5,7 @@ import json
 from threading import Barrier
 
 import pytest
-from auth_helpers import login_as, ticket_rows
+from auth_helpers import session_for, ticket_rows
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import Select, event
@@ -21,20 +21,6 @@ def ticket_client(auth_context: tuple[TestClient, Engine]) -> Iterator[TestClien
     before = ticket_rows(engine)
     yield client
     assert ticket_rows(engine) == before
-
-
-@pytest.fixture
-def client_headers(auth_context: tuple[TestClient, Engine]) -> dict[str, str]:
-    client, _ = auth_context
-    token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    return {"Authorization": f"Bearer {token}"}
-
-
-@pytest.fixture
-def support_headers(auth_context: tuple[TestClient, Engine]) -> dict[str, str]:
-    client, _ = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.mark.parametrize("field", ["client_id", "category", "priority", "description"])
@@ -391,8 +377,7 @@ def test_r6_r7_r10_r11_creation_persists_complete_ticket(
     for client_id, category in ((10001, "Accesos"), (10002, "Conectividad")):
         headers = support_headers
         if role == "client":
-            token = login_as(client, f"cliente-{client_id}", f"MDA_SEED_PASSWORD_CLIENT_{client_id}")
-            headers = {"Authorization": f"Bearer {token}"}
+            headers = session_for(engine, f"cliente-{client_id}")
         payload = {
             **valid_ticket_payload,
             "client_id": client_id,
@@ -635,12 +620,11 @@ def test_ticket_creation_rejects_absent_or_malformed_json(
 
 @pytest.mark.parametrize(("role", "status_code"), [("anonymous", 401), ("operations", 403)])
 def test_ticket_creation_authorizes_before_parsing_json(
-    ticket_client: TestClient, role: str, status_code: int
+    ticket_client: TestClient, seeded_auth_engine: Engine, role: str, status_code: int
 ) -> None:
     headers = {"Content-Type": "application/json"}
     if role == "operations":
-        token = login_as(ticket_client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
-        headers["Authorization"] = f"Bearer {token}"
+        headers.update(session_for(seeded_auth_engine, "operaciones-demo"))
 
     response = ticket_client.post("/tickets", headers=headers, content="{")
 

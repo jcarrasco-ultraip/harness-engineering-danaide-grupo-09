@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from alembic import command
 from alembic.config import Config
-from auth_helpers import login_as
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
@@ -16,14 +15,13 @@ EXPECTED_DEADLINES = {
 }
 
 
-def test_r1_ticket_creation_persists_both_deadlines(auth_context, valid_ticket_payload, subtests):
+def test_r1_ticket_creation_persists_both_deadlines(auth_context, client_headers, valid_ticket_payload, subtests):
     client, engine = auth_context
-    token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
     for priority, (first_response, resolution) in EXPECTED_DEADLINES.items():
         with subtests.test(priority=priority):
             response = client.post(
                 "/tickets",
-                headers={"Authorization": f"Bearer {token}"},
+                headers=client_headers,
                 json={**valid_ticket_payload, "priority": priority},
             )
             assert response.status_code == 201
@@ -136,11 +134,9 @@ def test_r2_migration_upgrades_empty_database(fresh_migrated_engine):
         ).all() == []
 
 
-def test_r3_ticket_updates_preserve_both_deadlines(auth_context, valid_ticket_payload):
+def test_r3_ticket_updates_preserve_both_deadlines(auth_context, support_headers, valid_ticket_payload):
     client, engine = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    headers = {"Authorization": f"Bearer {token}"}
-    response = client.post("/tickets", headers=headers, json=valid_ticket_payload)
+    response = client.post("/tickets", headers=support_headers, json=valid_ticket_payload)
     assert response.status_code == 201
     ticket_id = response.json()["id"]
 

@@ -1,49 +1,38 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
-from auth_helpers import login_as, ticket_rows
-from fastapi.testclient import TestClient
+from auth_helpers import insert_tickets, session_for, session_headers, ticket_rows
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
 from app.main import app
-from app.models import Client, Ticket
+from app.models import Client
+
+
+_BASE_TICKETS = (
+    (10001, "Accesos", "Alta", 10),
+    (10002, "Conectividad", "Urgente", 11),
+    (10001, "Aplicaciones", "Media", 12),
+)
+
+
+def _list_tickets(engine, cases):
+    return insert_tickets(engine, [
+        {
+            "client_id": client_id,
+            "category": category,
+            "priority": priority,
+            "description": "synthetic-request-description",
+            "created_at": datetime(2026, 2, day, 12, tzinfo=UTC),
+        }
+        for client_id, category, priority, day in cases
+    ])
 
 
 @pytest.fixture
-def list_context(
-    auth_context: tuple[TestClient, Engine], valid_ticket_payload: dict[str, int | str]
-) -> tuple[TestClient, Engine, dict[str, dict[str, str]], list[dict]]:
-    client, engine = auth_context
-    headers = {}
-    for username, password_name in (
-        ("cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001"),
-        ("cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002"),
-        ("soporte-demo", "MDA_SEED_PASSWORD_SUPPORT"),
-    ):
-        token = login_as(client, username, password_name)
-        headers[username] = {"Authorization": f"Bearer {token}"}
-
-    tickets = []
-    for client_id, category, priority in (
-        (10001, "Accesos", "Alta"),
-        (10002, "Conectividad", "Urgente"),
-        (10001, "Aplicaciones", "Media"),
-    ):
-        created = client.post(
-            "/tickets",
-            headers=headers[f"cliente-{client_id}"],
-            json={
-                **valid_ticket_payload,
-                "client_id": client_id,
-                "category": category,
-                "priority": priority,
-            },
-        )
-        assert created.status_code == 201
-        tickets.append(created.json())
-
-    return client, engine, headers, tickets
+def list_context(ticket_sessions):
+    client, engine, headers = ticket_sessions
+    return client, engine, headers, _list_tickets(engine, _BASE_TICKETS)
 
 
 def assert_ticket_list(response, expected_tickets: list[dict]) -> None:
@@ -99,9 +88,9 @@ def test_r20_ticket_list_filters_by_allowed_client_id(list_context, username: st
 
 @pytest.mark.parametrize("client_id", [10002, 99999, 2**63, pytest.param("9" * 5000, id="oversized-decimal")])
 def test_r20_ticket_list_denies_foreign_client_without_querying_tickets_or_clients(
-    list_context, client_id: int | str
+    auth_context, client_headers, client_id: int | str
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
     queries = []
 
     def record_data_queries(_connection, _cursor, statement, *_args):
@@ -111,7 +100,7 @@ def test_r20_ticket_list_denies_foreign_client_without_querying_tickets_or_clien
     event.listen(Engine, "before_cursor_execute", record_data_queries)
     try:
         response = client.get(
-            "/tickets", headers=headers["cliente-10001"], params={"client_id": client_id}
+            "/tickets", headers=client_headers, params={"client_id": client_id}
         )
     finally:
         event.remove(Engine, "before_cursor_execute", record_data_queries)
@@ -123,9 +112,9 @@ def test_r20_ticket_list_denies_foreign_client_without_querying_tickets_or_clien
 
 @pytest.mark.parametrize("client_id", [99999, 2**63, pytest.param("9" * 5000, id="oversized-decimal")])
 def test_r29_ticket_list_support_rejects_unknown_client_without_querying_tickets(
-    list_context, client_id: int | str
+    auth_context, support_headers, client_id: int | str
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
     ticket_queries = []
 
     def record_ticket_queries(_connection, _cursor, statement, *_args):
@@ -135,7 +124,7 @@ def test_r29_ticket_list_support_rejects_unknown_client_without_querying_tickets
     event.listen(Engine, "before_cursor_execute", record_ticket_queries)
     try:
         response = client.get(
-            "/tickets", headers=headers["soporte-demo"], params={"client_id": client_id}
+            "/tickets", headers=support_headers, params={"client_id": client_id}
         )
     finally:
         event.remove(Engine, "before_cursor_execute", record_ticket_queries)
@@ -162,10 +151,10 @@ def test_r29_ticket_list_support_accepts_existing_client_without_tickets(list_co
 
 
 @pytest.mark.parametrize("client_id", ["", "0", "-1", "10001.0", "invalid"])
-def test_ticket_list_rejects_invalid_client_id(list_context, client_id: str) -> None:
-    client, _engine, headers, _tickets = list_context
+def test_ticket_list_rejects_invalid_client_id(auth_context, support_headers, client_id: str) -> None:
+    client, _ = auth_context
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params={"client_id": client_id})
+    response = client.get("/tickets", headers=support_headers, params={"client_id": client_id})
 
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["query", "client_id"]
@@ -173,12 +162,12 @@ def test_ticket_list_rejects_invalid_client_id(list_context, client_id: str) -> 
 
 
 def test_ticket_list_authenticates_and_authorizes_before_validating_client_id(auth_context) -> None:
-    client, _engine = auth_context
-    token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
+    client, engine = auth_context
+    operations_headers = session_for(engine, "operaciones-demo")
 
     unauthenticated = client.get("/tickets", params={"client_id": "invalid"})
     forbidden = client.get(
-        "/tickets", headers={"Authorization": f"Bearer {token}"}, params={"client_id": "invalid"}
+        "/tickets", headers=operations_headers, params={"client_id": "invalid"}
     )
 
     assert unauthenticated.status_code == 401
@@ -186,39 +175,17 @@ def test_ticket_list_authenticates_and_authorizes_before_validating_client_id(au
 
 
 @pytest.fixture
-def filtered_list_context(list_context, valid_ticket_payload):
-    client, engine, headers, tickets = list_context
-    for client_id, category, priority in (
-        (10001, "Accesos", "Alta"),
-        (10001, "Accesos", "Alta"),
-        (10001, "Accesos", "Alta"),
-        (10002, "Accesos", "Alta"),
-        (10001, "Accesos", "Baja"),
-        (10001, "Equipamiento", "Alta"),
-    ):
-        created = client.post(
-            "/tickets",
-            headers=headers[f"cliente-{client_id}"],
-            json={
-                **valid_ticket_payload,
-                "client_id": client_id,
-                "category": category,
-                "priority": priority,
-            },
-        )
-        assert created.status_code == 201
-        tickets.append(created.json())
-
-    with engine.begin() as connection:
-        for ticket, day in zip(tickets, [10, 11, 12, 12, 9, 13, 11, 11, 11], strict=True):
-            created_at = f"2026-02-{day:02d}T12:00:00Z"
-            connection.execute(
-                Ticket.__table__.update()
-                .where(Ticket.id == ticket["id"])
-                .values(created_at=datetime.fromisoformat(created_at))
-            )
-            ticket["created_at"] = created_at
-    return client, headers, tickets
+def filtered_list_context(ticket_sessions):
+    client, engine, headers = ticket_sessions
+    cases = _BASE_TICKETS + (
+        (10001, "Accesos", "Alta", 12),
+        (10001, "Accesos", "Alta", 9),
+        (10001, "Accesos", "Alta", 13),
+        (10002, "Accesos", "Alta", 11),
+        (10001, "Accesos", "Baja", 11),
+        (10001, "Equipamiento", "Alta", 11),
+    )
+    return client, headers, _list_tickets(engine, cases)
 
 
 @pytest.mark.parametrize(
@@ -295,11 +262,11 @@ def test_r19_ticket_list_combines_filters_with_authorized_client_scope(
     ],
 )
 def test_r23_ticket_list_rejects_invalid_filters_without_echoing_values(
-    list_context, params, invalid_fields
+    auth_context, support_headers, params, invalid_fields
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params=params)
+    response = client.get("/tickets", headers=support_headers, params=params)
 
     assert response.status_code == 422
     body = response.json()
@@ -311,12 +278,12 @@ def test_r23_ticket_list_rejects_invalid_filters_without_echoing_values(
     assert all(value not in response.text for value in params.values())
 
 
-def test_r20_ticket_list_denies_foreign_client_before_other_filter_validation(list_context) -> None:
-    client, _engine, headers, _tickets = list_context
+def test_r20_ticket_list_denies_foreign_client_before_other_filter_validation(auth_context, client_headers) -> None:
+    client, _ = auth_context
 
     response = client.get(
         "/tickets",
-        headers=headers["cliente-10001"],
+        headers=client_headers,
         params={"client_id": 99999, "category": "catalog-marker", "created_from": "date-marker"},
     )
 
@@ -412,11 +379,11 @@ def test_r22_ticket_list_defaults_each_omitted_sort_parameter(
     ],
 )
 def test_r23_ticket_list_rejects_invalid_sort_without_echoing_values(
-    list_context, params, invalid_fields
+    auth_context, support_headers, params, invalid_fields
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params=params)
+    response = client.get("/tickets", headers=support_headers, params=params)
 
     assert response.status_code == 422
     body = response.json()
@@ -429,18 +396,17 @@ def test_r23_ticket_list_rejects_invalid_sort_without_echoing_values(
 
 
 def test_ticket_list_authenticates_and_authorizes_before_validating_sort(auth_context) -> None:
-    client, _engine = auth_context
-    ops_token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
-    client_token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
+    client, engine = auth_context
+    headers = session_headers(engine, ("operaciones-demo", "cliente-10001"))
     params = {"sort_by": "field-marker", "sort_direction": "direction-marker"}
 
     unauthenticated = client.get("/tickets", params=params)
     forbidden = client.get(
-        "/tickets", headers={"Authorization": f"Bearer {ops_token}"}, params=params
+        "/tickets", headers=headers["operaciones-demo"], params=params
     )
     foreign_client = client.get(
         "/tickets",
-        headers={"Authorization": f"Bearer {client_token}"},
+        headers=headers["cliente-10001"],
         params={**params, "client_id": 10002},
     )
 
@@ -510,32 +476,32 @@ def assert_invalid_query_shape(response, invalid_fields, submitted_values) -> No
     ],
 )
 def test_r30_ticket_list_rejects_each_repeated_parameter(
-    list_context, list_sql_queries, name, first, second, subtests
+    auth_context, support_headers, list_sql_queries, name, first, second, subtests
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
     for repeated in (first, second):
         with subtests.test(same_value=repeated == first):
             list_sql_queries.clear()
             response = client.get(
-                "/tickets", headers=headers["soporte-demo"], params=[(name, first), (name, repeated)]
+                "/tickets", headers=support_headers, params=[(name, first), (name, repeated)]
             )
             assert_invalid_query_shape(response, {name}, {first, repeated})
             assert list_sql_queries == []
 
 
-def test_r30_ticket_list_rejects_an_unknown_parameter(list_context, list_sql_queries) -> None:
-    client, _engine, headers, _tickets = list_context
+def test_r30_ticket_list_rejects_an_unknown_parameter(auth_context, client_headers, list_sql_queries) -> None:
+    client, _ = auth_context
 
     response = client.get(
-        "/tickets", headers=headers["cliente-10001"], params={"unexpected": "unknown-value-marker"}
+        "/tickets", headers=client_headers, params={"unexpected": "unknown-value-marker"}
     )
 
     assert_invalid_query_shape(response, {"unexpected"}, {"unknown-value-marker"})
     assert list_sql_queries == []
 
 
-def test_r30_ticket_list_reports_every_invalid_name_once(list_context, list_sql_queries) -> None:
-    client, _engine, headers, _tickets = list_context
+def test_r30_ticket_list_reports_every_invalid_name_once(auth_context, support_headers, list_sql_queries) -> None:
+    client, _ = auth_context
     unknown_name = 'unknown-"\u0000-é'
     query = [
         ("client_id", "10001"),
@@ -549,7 +515,7 @@ def test_r30_ticket_list_reports_every_invalid_name_once(list_context, list_sql_
         ("sort_direction", "desc"),
     ]
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params=query)
+    response = client.get("/tickets", headers=support_headers, params=query)
 
     assert_invalid_query_shape(
         response, {"client_id", "unexpected", unknown_name, "sort_by"}, {value for _, value in query}
@@ -558,12 +524,12 @@ def test_r30_ticket_list_reports_every_invalid_name_once(list_context, list_sql_
 
 
 def test_r30_ticket_list_checks_access_before_query_shape(auth_context, list_sql_queries) -> None:
-    client, _engine = auth_context
-    token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
+    client, engine = auth_context
+    operations_headers = session_for(engine, "operaciones-demo")
     query = [("unexpected", "unknown-value-marker"), ("page", "1"), ("page", "1")]
 
     anonymous = client.get("/tickets", params=query)
-    operations = client.get("/tickets", headers={"Authorization": f"Bearer {token}"}, params=query)
+    operations = client.get("/tickets", headers=operations_headers, params=query)
 
     assert anonymous.status_code == 401
     assert anonymous.json() == {"detail": {"code": "authentication_required"}}
@@ -596,9 +562,9 @@ def test_r30_ticket_list_accepts_all_allowed_parameters_once(filtered_list_conte
 
 
 def test_r30_ticket_list_preserves_client_scope_with_invalid_parameter_names(
-    list_context, list_sql_queries
+    auth_context, client_headers, list_sql_queries
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
     query = [
         ("client_id", "10002"),
         ("unexpected", "unknown-value-marker"),
@@ -606,7 +572,7 @@ def test_r30_ticket_list_preserves_client_scope_with_invalid_parameter_names(
         ("page", "2"),
     ]
 
-    response = client.get("/tickets", headers=headers["cliente-10001"], params=query)
+    response = client.get("/tickets", headers=client_headers, params=query)
 
     assert response.status_code == 403
     assert response.json() == {"detail": {"code": "forbidden"}}
@@ -614,9 +580,9 @@ def test_r30_ticket_list_preserves_client_scope_with_invalid_parameter_names(
 
 
 def test_r30_ticket_list_reports_nonexistent_client_with_other_invalid_parameters(
-    list_context, list_sql_queries
+    auth_context, support_headers, list_sql_queries
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
     query = [
         ("client_id", "99999"),
         ("unexpected", "unknown-value-marker"),
@@ -624,7 +590,7 @@ def test_r30_ticket_list_reports_nonexistent_client_with_other_invalid_parameter
         ("page", "2"),
     ]
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params=query)
+    response = client.get("/tickets", headers=support_headers, params=query)
 
     assert_invalid_query_shape(
         response, {"client_id", "unexpected", "page"}, {value for _, value in query}
@@ -635,13 +601,13 @@ def test_r30_ticket_list_reports_nonexistent_client_with_other_invalid_parameter
 
 @pytest.mark.parametrize("client_ids", [("10001", "10002"), ("10002", "10001")])
 def test_r30_ticket_list_rejects_repeated_client_id_without_checking_either_id(
-    list_context, list_sql_queries, client_ids
+    auth_context, client_headers, list_sql_queries, client_ids
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
 
     response = client.get(
         "/tickets",
-        headers=headers["cliente-10001"],
+        headers=client_headers,
         params=[("client_id", client_id) for client_id in client_ids],
     )
 
@@ -657,11 +623,11 @@ def test_r30_ticket_list_rejects_repeated_client_id_without_checking_either_id(
     ],
 )
 def test_r24_ticket_list_defaults_each_omitted_pagination_parameter(
-    list_context, params, page, page_size
+    auth_context, support_headers, params, page, page_size
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params=params)
+    response = client.get("/tickets", headers=support_headers, params=params)
 
     assert response.status_code == 200
     body = response.json()
@@ -678,11 +644,11 @@ def test_r24_ticket_list_defaults_each_omitted_pagination_parameter(
     ],
 )
 def test_r26_ticket_list_accepts_decimal_integers_and_size_limits(
-    list_context, params, page, page_size
+    auth_context, support_headers, params, page, page_size
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params=params)
+    response = client.get("/tickets", headers=support_headers, params=params)
 
     assert response.status_code == 200
     body = response.json()
@@ -708,11 +674,11 @@ def test_r26_ticket_list_accepts_decimal_integers_and_size_limits(
     ],
 )
 def test_r26_ticket_list_rejects_invalid_pagination(
-    list_context, list_sql_queries, params, invalid_fields
+    auth_context, support_headers, list_sql_queries, params, invalid_fields
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params=params)
+    response = client.get("/tickets", headers=support_headers, params=params)
 
     assert_invalid_query_shape(
         response, invalid_fields, {value for value in params.values() if "marker" in value}
@@ -721,18 +687,17 @@ def test_r26_ticket_list_rejects_invalid_pagination(
 
 
 def test_r26_ticket_list_validates_access_before_pagination(auth_context, list_sql_queries) -> None:
-    client, _engine = auth_context
-    ops_token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
-    client_token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
+    client, engine = auth_context
+    headers = session_headers(engine, ("operaciones-demo", "cliente-10001"))
     params = {"page": "page-marker", "page_size": "size-marker"}
 
     anonymous = client.get("/tickets", params=params)
     operations = client.get(
-        "/tickets", headers={"Authorization": f"Bearer {ops_token}"}, params=params
+        "/tickets", headers=headers["operaciones-demo"], params=params
     )
     foreign_client = client.get(
         "/tickets",
-        headers={"Authorization": f"Bearer {client_token}"},
+        headers=headers["cliente-10001"],
         params={**params, "client_id": "10002"},
     )
 
@@ -745,9 +710,9 @@ def test_r26_ticket_list_validates_access_before_pagination(auth_context, list_s
 
 @pytest.mark.parametrize("unknown_client", [False, True], ids=["unfiltered", "unknown-client"])
 def test_r23_r26_ticket_list_reports_invalid_filters_order_and_pagination_together(
-    list_context, list_sql_queries, unknown_client
+    auth_context, support_headers, list_sql_queries, unknown_client
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
     params = {
         "category": "catalog-marker",
         "sort_by": "field-marker",
@@ -757,7 +722,7 @@ def test_r23_r26_ticket_list_reports_invalid_filters_order_and_pagination_togeth
     if unknown_client:
         params["client_id"] = "99999"
 
-    response = client.get("/tickets", headers=headers["soporte-demo"], params=params)
+    response = client.get("/tickets", headers=support_headers, params=params)
 
     assert_invalid_query_shape(response, set(params), set(params.values()))
     if unknown_client:
@@ -768,13 +733,13 @@ def test_r23_r26_ticket_list_reports_invalid_filters_order_and_pagination_togeth
 
 
 def test_r26_ticket_list_reports_invalid_pagination_and_nonexistent_client(
-    list_context, list_sql_queries
+    auth_context, support_headers, list_sql_queries
 ) -> None:
-    client, _engine, headers, _tickets = list_context
+    client, _ = auth_context
 
     response = client.get(
         "/tickets",
-        headers=headers["soporte-demo"],
+        headers=support_headers,
         params={"client_id": "99999", "page": "page-marker"},
     )
 

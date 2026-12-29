@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 import pytest
-from auth_helpers import SYNTHETIC_PASSWORDS, login_as
+from auth_helpers import SYNTHETIC_PASSWORDS, session_for, session_headers
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
@@ -13,14 +13,8 @@ from app.seed import seed_initial_data
 @pytest.fixture
 def response_detail_context(auth_context, valid_ticket_payload):
     client, engine = auth_context
-    identities = {
-        "owner": ("cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001"),
-        "support": ("soporte-demo", "MDA_SEED_PASSWORD_SUPPORT"),
-    }
-    headers = {
-        role: {"Authorization": f"Bearer {login_as(client, username, password)}"}
-        for role, (username, password) in identities.items()
-    }
+    sessions = session_headers(engine, ("cliente-10001", "soporte-demo"))
+    headers = {"owner": sessions["cliente-10001"], "support": sessions["soporte-demo"]}
     created = client.post("/tickets", headers=headers["owner"], json=valid_ticket_payload)
     assert created.status_code == 201
     return client, engine, headers, created.json()
@@ -71,23 +65,22 @@ def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_respon
 
 
 def test_r10_detail_keeps_first_response_private_from_other_clients_and_disallowed_roles(response_detail_context):
-    client, _engine, headers, created = response_detail_context
+    client, engine, headers, created = response_detail_context
     path = f"/tickets/{created['id']}"
     registered = client.post(
         f"{path}/first-response", headers=headers["support"], json={"text": "Resultado sintético privado."},
     )
     assert registered.status_code == 201
 
-    other = login_as(client, "cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002")
-    other_headers = {"Authorization": f"Bearer {other}"}
+    denied_roles = session_headers(engine, ("cliente-10002", "operaciones-demo"))
+    other_headers = denied_roles["cliente-10002"]
     foreign = client.get(path, headers=other_headers)
     missing = client.get(f"/tickets/{2**63-1}", headers=other_headers)
     assert foreign.status_code == missing.status_code == 404
     assert foreign.content == missing.content
     assert foreign.json() == {"detail": {"code": "ticket_not_found"}}
     assert client.get(path).status_code == 401
-    token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
-    operations = client.get(path, headers={"Authorization": f"Bearer {token}"})
+    operations = client.get(path, headers=denied_roles["operaciones-demo"])
     assert operations.status_code == 403
     assert operations.json() == {"detail": {"code": "forbidden"}}
 
@@ -97,8 +90,7 @@ def test_r1_r8_r9_r12_legacy_ticket_stores_and_shows_first_response_without_rece
     seed_initial_data(engine, SYNTHETIC_PASSWORDS)
     path = f"/tickets/{legacy['id']}"
     with TestClient(app) as client:
-        token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-        headers = {"Authorization": f"Bearer {token}"}
+        headers = session_for(engine, "soporte-demo")
         pending = client.get(path, headers=headers)
         assert pending.status_code == 200
         assert pending.json()["receipt_acknowledgment"] is None

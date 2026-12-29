@@ -4,20 +4,18 @@ from sys import get_int_max_str_digits
 from time import monotonic, sleep
 
 import pytest
-from auth_helpers import login_as, ticket_rows
+from auth_helpers import session_headers, ticket_rows
 from sqlalchemy import select, text, update
 
 from app.models import Identity, Ticket
 
 
 @pytest.fixture
-def response_context(auth_context, valid_ticket_payload):
+def response_context(auth_context, support_headers, valid_ticket_payload):
     client, engine = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    headers = {"Authorization": f"Bearer {token}"}
-    created = client.post("/tickets", headers=headers, json=valid_ticket_payload)
+    created = client.post("/tickets", headers=support_headers, json=valid_ticket_payload)
     assert created.status_code == 201
-    return client, engine, headers, created.json()["id"]
+    return client, engine, support_headers, created.json()["id"]
 
 
 def test_r1_r2_records_first_response_with_server_date_and_preserves_ticket(response_context):
@@ -52,8 +50,7 @@ def test_r1_support_can_respond_to_a_lower_level_ticket(response_context):
 
 def test_r3_first_response_rejects_missing_sessions_wrong_roles_and_lower_levels(response_context):
     client, engine, support_headers, ticket_id = response_context
-    customer = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    operations = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
+    denied_roles = session_headers(engine, ("cliente-10001", "operaciones-demo"))
     with engine.begin() as connection:
         connection.execute(update(Ticket).where(Ticket.id == ticket_id).values(level=2))
     before = ticket_rows(engine)
@@ -61,8 +58,8 @@ def test_r3_first_response_rejects_missing_sessions_wrong_roles_and_lower_levels
 
     for headers, status in (
         ({}, 401), ({"Authorization": "Bearer invalid-session"}, 401),
-        ({"Authorization": f"Bearer {customer}"}, 403),
-        ({"Authorization": f"Bearer {operations}"}, 403), (support_headers, 403),
+        (denied_roles["cliente-10001"], 403),
+        (denied_roles["operaciones-demo"], 403), (support_headers, 403),
     ):
         response = client.post(path, headers=headers, json={"text": "Revisamos el acceso."})
         assert response.status_code == status

@@ -3,7 +3,7 @@ from datetime import datetime
 from time import monotonic, sleep
 
 import pytest
-from auth_helpers import login_as, ticket_rows
+from auth_helpers import session_headers, ticket_rows
 from sqlalchemy import select, text, update
 
 from app.main import app
@@ -18,10 +18,9 @@ _MUTATION_BODIES = {
 
 
 @pytest.fixture
-def support_context(auth_context):
+def support_context(auth_context, support_headers):
     client, engine = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    return client, engine, {"Authorization": f"Bearer {token}"}
+    return client, engine, support_headers
 
 
 def _create_ticket(client, headers, payload):
@@ -70,16 +69,15 @@ def test_r1_r2_escalate_one_level_and_clear_assignment(support_context, valid_ti
 
 def test_r3_escalation_denies_invalid_sessions_roles_and_lower_levels(escalation_context):
     client, engine, headers, ticket_id = escalation_context
-    customer = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    operations = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
+    denied_roles = session_headers(engine, ("cliente-10001", "operaciones-demo"))
     with engine.begin() as connection:
         connection.execute(update(Ticket).where(Ticket.id == ticket_id).values(level=2))
     before = ticket_rows(engine)
     for credentials, status in (
         ({}, 401),
         ({"Authorization": "Bearer invalid-session"}, 401),
-        ({"Authorization": f"Bearer {customer}"}, 403),
-        ({"Authorization": f"Bearer {operations}"}, 403),
+        (denied_roles["cliente-10001"], 403),
+        (denied_roles["operaciones-demo"], 403),
     ):
         for target in (ticket_id, 2**63 - 1):
             result = client.post(f"/tickets/{target}/escalate", headers=credentials, json={"target_level": 3})
@@ -152,8 +150,7 @@ def test_r6_escalation_rejects_skips_and_retries(escalation_context):
 
 def test_r8_escalated_ticket_in_detail_and_filtered_page(escalation_context, valid_ticket_payload):
     client, engine, support, ticket_id = escalation_context
-    owner = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    other = login_as(client, "cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002")
+    customers = session_headers(engine, ("cliente-10001", "cliente-10002"))
     with engine.begin() as connection:
         agent = _set_support_level(connection, 1)
         connection.execute(update(Ticket).where(Ticket.id == ticket_id).values(assignee_id=agent))
@@ -162,7 +159,7 @@ def test_r8_escalated_ticket_in_detail_and_filtered_page(escalation_context, val
     path = f"/tickets/{ticket_id}"
     assert client.post(f"{path}/escalate", headers=support, json={"target_level": 2}).status_code == 200
 
-    for headers in (support, {"Authorization": f"Bearer {owner}"}):
+    for headers in (support, customers["cliente-10001"]):
         detail = client.get(path, headers=headers)
         assert detail.status_code == 200
         page = client.get("/tickets", params={"priority": "Alta", "page": 2, "page_size": 1}, headers=headers)
@@ -173,7 +170,7 @@ def test_r8_escalated_ticket_in_detail_and_filtered_page(escalation_context, val
             assert ticket["id"] == ticket_id
             assert ticket["level"] == 2
             assert ticket["assignee_id"] is None
-    foreign = {"Authorization": f"Bearer {other}"}
+    foreign = customers["cliente-10002"]
     assert client.get(path, headers=foreign).status_code == 404
     assert client.get("/tickets", headers=foreign).json()["items"] == []
 

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from auth_helpers import login_as
+from auth_helpers import insert_tickets
 from sqlalchemy import event, select
 from sqlalchemy.engine import Engine
 
@@ -9,45 +9,20 @@ from app.models import Category, Ticket
 
 
 @pytest.fixture
-def pagination_context(auth_context):
+def pagination_context(ticket_sessions):
     """Controlled PostgreSQL data with ties and more than one default page."""
-    client, engine = auth_context
-    headers = {}
-    for username, password_name in (
-        ("cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001"),
-        ("cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002"),
-        ("soporte-demo", "MDA_SEED_PASSWORD_SUPPORT"),
-    ):
-        token = login_as(client, username, password_name)
-        headers[username] = {"Authorization": f"Bearer {token}"}
-
-    tickets = []
-    with engine.begin() as connection:
-        category_ids = dict(connection.execute(select(Category.name, Category.id)).all())
-        for index in range(48):
-            category = "Accesos" if index % 2 == 0 else "Conectividad"
-            created_at = datetime(2026, 2, 10, 12, tzinfo=UTC) + timedelta(days=(index // 4) % 3)
-            values = {
-                "client_id": 10002 if index % 3 == 0 else 10001,
-                "category_id": category_ids[category],
-                "priority": ("Baja", "Media", "Alta", "Urgente")[index % 4],
-                "description": f"synthetic-pagination-ticket-{index}",
-                "created_at": created_at,
-            }
-            ticket_id = connection.scalar(
-                Ticket.__table__.insert().values(**values).returning(Ticket.id)
-            )
-            tickets.append({
-                "id": ticket_id,
-                "client_id": values["client_id"],
-                "category": category,
-                "priority": values["priority"],
-                "description": values["description"],
-                "created_at": created_at.isoformat().replace("+00:00", "Z"),
-                "status": "abierto",
-                "assignee_id": None,
-                "level": 1,
-            })
+    client, engine, headers = ticket_sessions
+    start = datetime(2026, 2, 10, 12, tzinfo=UTC)
+    tickets = insert_tickets(engine, [
+        {
+            "client_id": 10002 if index % 3 == 0 else 10001,
+            "category": "Accesos" if index % 2 == 0 else "Conectividad",
+            "priority": ("Baja", "Media", "Alta", "Urgente")[index % 4],
+            "description": f"synthetic-pagination-ticket-{index}",
+            "created_at": start + timedelta(days=(index // 4) % 3),
+        }
+        for index in range(48)
+    ])
     return client, engine, headers, tickets
 
 
