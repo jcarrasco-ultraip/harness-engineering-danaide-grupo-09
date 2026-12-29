@@ -29,8 +29,11 @@ devolvé los hallazgos sin mergear.
    Antes de cada merge confirmá destino, SHA revisado, dependencias integradas,
    ausencia de bloqueos, CI aprobada y aprobación vigente de otro integrante.
    La revisión de Codex no sustituye esa aprobación. Usá `--match-head-commit <SHA>`
-   con `gh pr merge`. Tras cada merge actualizá la base, revalidá los diffs y
-   controles pendientes y repetí mientras haya tareas habilitadas.
+   con `gh pr merge`. Si una tarea pendiente parte de la rama que vas a integrar,
+   usá merge commit para conservar la ascendencia. Si la dependencia ya entró por
+   squash o rebase, reaplicá solo los commits propios de la tarea sobre la fase
+   actualizada antes de volver a revisarla. Tras cada merge actualizá la base y
+   revalidá los diffs, los checks y las aprobaciones pendientes.
 5. **Fase completa.** Cuando lo pida el equipo o `cerrar-fase`, comprobá que todas
    las tareas estén integradas y que el PR de fase apunte a `main` del fork.
    Revisá el diff completo contra `main`, las interacciones entre tareas y la
