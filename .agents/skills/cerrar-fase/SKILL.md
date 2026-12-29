@@ -24,7 +24,7 @@ description: Verifica la fase integrada, incluye el cierre del backlog en su PR 
 5. **Backlog y PR.** Revisá que solo cambie la casilla de la fase. Incluí ese
    cambio en un commit y publicalo en la rama de integración. Actualizá el PR existente con historia,
    spec, tareas, trazabilidad, evidencia, desvíos y puntos a revisar.
-   Usá `gh pr edit <número> --repo <fork> --body-file <archivo>`.
+   Usá `gh api --method PATCH 'repos/<fork>/pulls/<número>' --field 'body=@<archivo>' --silent`.
 6. **Cierre.** Dejá el PR listo para revisión de otro integrante. El equipo
    integra con CI aprobada. El merge a `main` hace efectivo el cierre.
    Tras el merge verificá la casilla y proponé ajustes a las fases siguientes solo
