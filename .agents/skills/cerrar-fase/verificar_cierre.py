@@ -1,6 +1,6 @@
 """Verifica la fase y marca el backlog solo si cada criterio tiene un test aprobado.
 
-Uso: python .cursor/skills/cerrar-fase/verificar_cierre.py
+Uso: python .agents/skills/cerrar-fase/verificar_cierre.py
 Los tests acreditan criterios de su propia fase según las rutas y los prefijos del gate
 de trazabilidad. La revisión humana sigue siendo necesaria para verificar su contenido.
 

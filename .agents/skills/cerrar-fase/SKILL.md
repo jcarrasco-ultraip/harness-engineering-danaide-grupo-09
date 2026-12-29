@@ -1,7 +1,6 @@
 ---
 name: cerrar-fase
 description: Cierra la fase en curso. Verifica que cada criterio R<n> del spec tenga su test y que los tests pasen, marca la casilla en specs/backlog.md, arma el PR con la tabla de trazabilidad y propone el replanning. Usar cuando el equipo dice "cerrá la fase", "armá el PR" o "terminamos MDA-n".
-disable-model-invocation: true
 ---
 
 # Cerrar fase
@@ -19,7 +18,7 @@ en el entorno que ejecutará el verificador.
 
 1. **Fase.** Sacar la historia `MDA-n` del nombre de la rama y buscar su spec en
    `specs/*/spec.md`. Si no hay spec, frenar: sin spec no hay fase que cerrar.
-2. **Verificación.** Ejecutar `python .cursor/skills/cerrar-fase/verificar_cierre.py`. Este comando
+2. **Verificación.** Ejecutar `python .agents/skills/cerrar-fase/verificar_cierre.py`. Este comando
    identifica la fase y el spec, corre los tests, comprueba un test aprobado por cada criterio y
    recién entonces marca la casilla del backlog. No marques la casilla por otra vía.
 3. **Si dice «NO SE CIERRA».** Mostrar su salida: qué criterios tienen test y cuáles no, o por qué

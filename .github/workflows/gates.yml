@@ -45,7 +45,7 @@ jobs:
       - name: Probar cierre de fases, hooks, gates y evals
         run: >-
           "$RUNNER_TEMP/harness-tests/bin/python" -m pytest -q
-          .cursor/skills/cerrar-fase/tests .cursor/hooks/tests gates/tests evals/tests
+          .agents/skills/cerrar-fase/tests .codex/hooks/tests gates/tests evals/tests
 
   trazabilidad:
     name: Trazabilidad (fase tachada = test por criterio)

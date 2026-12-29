@@ -182,8 +182,8 @@ def test_falla_cerrado_con_evento_invalido(repo, entrada):
     assert correr(repo, entrada)["permission"] == "deny"
 
 
-def test_configura_solo_write_delete_con_fail_closed():
+def test_configura_pre_tool_use():
     config = json.loads((HOOKS.parent / "hooks.json").read_text(encoding="utf-8"))
-    hook = next(h for h in config["hooks"]["preToolUse"] if "migraciones_inmutables.py" in h["command"])
-    assert hook["matcher"] == "^(Write|Delete)$"
-    assert hook["failClosed"] is True
+    hook, = config["hooks"]["PreToolUse"]
+    assert hook["matcher"] == "^(Bash|apply_patch)$"
+    assert "pre_tool_use.py" in hook["hooks"][0]["command"]

@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [{
+      "matcher": "^(Bash|apply_patch)$",
+      "hooks": [{
+        "type": "command",
+        "command": "python3 .codex/hooks/pre_tool_use.py",
+        "timeout": 10
+      }]
+    }]
+  }
+}

@@ -20,7 +20,7 @@ Ubicá la carpeta de la fase en [`specs/backlog.md`](specs/backlog.md).
 | [`app/seed.py`](app/seed.py) | Carga explícita de identidades, clientes y categorías sintéticos | Al preparar datos locales o revisar la carga inicial |
 | [`tests/`](tests/), [`pytest.ini`](pytest.ini) | Suite pytest y fixtures de PostgreSQL | Antes de escribir o ejecutar una prueba |
 | [`compose.yaml`](compose.yaml), [`Dockerfile`](Dockerfile), `requirements*.txt` | Servicios, imágenes y dependencias fijadas | Al cambiar el entorno de desarrollo o de tests |
-| [`.cursor/`](.cursor/), [`docs/mcp-github.md`](docs/mcp-github.md) | Automatización del flujo y acceso a historias por MCP | Al usar el harness de Cursor o configurar GitHub Issues |
+| [`.agents/skills/`](.agents/skills/), [`.codex/`](.codex/), [`docs/mcp-github.md`](docs/mcp-github.md) | Automatización del flujo y acceso a historias por MCP | Al usar el harness de Codex o configurar GitHub Issues |
 
 ## Cómo se corre
 
@@ -45,6 +45,8 @@ docker compose --project-name mesa-ayuda-dev up --build
 
 La API queda en `http://localhost:8000`. Para cargar los datos sintéticos, seguí [Desarrollo local](README.md#desarrollo-local).
 
+En Windows, preferí PowerShell 7 (`pwsh`). Si falta, usá comandos simples sin `&&` ni `||`.
+
 ## Cómo trabajamos
 
 1. Tomá la primera fase pendiente del backlog. Creá una rama `MDA-n-<tema>` desde el `main` del fork y acordá el spec antes de implementar.
@@ -55,6 +57,6 @@ La API queda en `http://localhost:8000`. Para cargar los datos sintéticos, segu
 ## Qué no se toca
 
 - La constitución y el orden o tamaño de las fases requieren acuerdo del equipo.
-- Marcá la casilla del backlog recién después del merge. El [verificador de cierre](.cursor/skills/cerrar-fase/verificar_cierre.py) modifica la casilla cuando pasan los controles. Evitá usarlo como chequeo previo al PR.
+- Incluí la casilla marcada en el PR de fase. El cierre se hace efectivo al integrar en `main`. El [verificador de cierre](.agents/skills/cerrar-fase/verificar_cierre.py) modifica la casilla cuando pasan los controles. Ejecutalo solo al cerrar la fase.
 - Mantené los cambios dentro del alcance del spec de la fase y usá la base aislada para los tests.
 - Usá solo datos sintéticos y mantené los secretos fuera del repo. [Seguridad y datos](constitution.md#seguridad-y-datos).

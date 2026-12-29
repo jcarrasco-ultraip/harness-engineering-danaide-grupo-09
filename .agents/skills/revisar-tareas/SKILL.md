@@ -1,5 +1,5 @@
 ---
-name: revisor
+name: revisar-tareas
 description: Segunda escucha de una rama de fase. Compara el diff contra el spec y la constitución y devuelve hallazgos priorizados, sin editar nada. Usar después de implementar una tarea o antes de abrir el PR, cuando el equipo pide "revisá la rama", "segunda escucha" o "¿esto cumple el spec?".
 ---
 
@@ -14,8 +14,8 @@ Cuando te invocan:
    mientras revisás: usá ese orden y declarala en la salida. Compará los cambios de la fase desde el
    ancestro común con esa base (`git diff <base>...HEAD`).
 3. Para distinguir la etapa, considerá código de la aplicación y sus tests. Ignorá archivos del
-   harness y configuración como `.cursor/`, `.github/`, `AGENTS.md`, `CLAUDE.md`, `docs/` y
-   `specs/`: un hook Python en `.cursor/` no es implementación de la fase.
+   harness y configuración como `.codex/`, `.github/`, `AGENTS.md`, `CLAUDE.md`, `docs/` y
+   `specs/`: un hook Python en `.codex/` no es implementación de la fase.
    Si el diff no trae código de aplicación ni tests, revisá el spec y no pidas tests ni
    implementación, que llegan después del plan.
    - **Criterios:** cada `R<n>` es testeable y tiene un solo «shall».
