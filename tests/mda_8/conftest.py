@@ -32,3 +32,9 @@ def migrated_legacy_ticket(fresh_database_url, monkeypatch):
         yield engine, previous_ticket
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def legacy_ticket_at_head(migrated_legacy_ticket):
+    command.upgrade(Config("alembic.ini"), "head")
+    return migrated_legacy_ticket

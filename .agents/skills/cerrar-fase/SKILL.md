@@ -1,46 +1,53 @@
 ---
 name: cerrar-fase
-description: Cierra la fase en curso. Verifica que cada criterio R<n> del spec tenga su test y que los tests pasen, marca la casilla en specs/backlog.md, arma el PR con la tabla de trazabilidad y propone el replanning. Usar cuando el equipo dice "cerrá la fase", "armá el PR" o "terminamos MDA-n".
+description: Prepará o revisá el PR de fase de Mesa de Ayuda y, después de su merge en main del fork, registrá el cierre en el backlog. Usá esta skill ante pedidos como "cerrá la fase", "armá el PR" o "terminamos MDA-n".
 ---
 
 # Cerrar fase
 
-Lleva una fase terminada hasta el PR. **No mergea**: el merge lo hace una persona del grupo después
-de revisar.
+Seguí [AGENTS.md](../../../AGENTS.md) y la [constitución](../../../constitution.md#forma-de-trabajo).
+El merge del PR de fase cierra la fase. Lo hace una persona del grupo con CI aprobada
+y revisión de otro integrante. Solo después se registra el cierre en el backlog.
 
-> Ajustar al repo del grupo: el comando y la carpeta de tests van en `COMANDO_TESTS` y
-> `CARPETA_TESTS`, al principio de `verificar_cierre.py` (con Docker, ahí va el comando del compose).
+Desde la raíz, identificá la clave `MDA-n`, su entrada en [el backlog](../../../specs/backlog.md)
+y el PR de la rama de fase hacia `main` del fork indicado por `git remote get-url origin`.
+Leé el spec, el plan y las tareas. Si falta el spec o hay dudas sobre la fase, frená.
+Si el PR ya se integró, pasá directamente al registro del cierre.
 
-Instalá el parser CommonMark con `python -m pip install -r requirements-harness.txt`
-en el entorno que ejecutará el verificador.
+## Antes del merge
 
-## Pasos
+1. Comprobá que los PR de tarea estén integrados según sus dependencias. Corré la
+   suite completa con el proyecto aislado y los comandos de [AGENTS.md](../../../AGENTS.md#cómo-se-corre).
+   Ejecutá el último `down` incluso si falla la suite. Corré el lint, la validación de
+   Compose y los controles del plan. **No ejecutes `verificar_cierre.py` en esta etapa.**
+2. Contrastá cada criterio `R<n>` con las pruebas aprobadas de la fase y revisá qué
+   comprueban. Si fallan controles o faltan pruebas, informá la evidencia, proponé
+   los nombres `test_r<n>_<comportamiento>` que falten y frená. No escribas esas
+   pruebas sin el OK del equipo.
+3. Prepará un único PR de fase hacia `main` del fork. Si ya existe, revisalo y evitá
+   duplicarlo. Incluí historia, enlace al spec, tabla de criterios y tests, evidencia
+   de validación, decisiones, desvíos y puntos para revisar. Con `gh`, indicá
+   `--repo <usuario>/<fork>` y `--base main`. Sin `gh`, entregá el cuerpo para la web.
+4. Mientras el PR esté pendiente, dejá la casilla sin marcar y frená.
 
-1. **Fase.** Sacar la historia `MDA-n` del nombre de la rama y buscar su spec en
-   `specs/*/spec.md`. Si no hay spec, frenar: sin spec no hay fase que cerrar.
-2. **Verificación.** Ejecutar `python .agents/skills/cerrar-fase/verificar_cierre.py`. Este comando
-   identifica la fase y el spec, corre los tests, comprueba un test aprobado por cada criterio y
-   recién entonces marca la casilla del backlog. No marques la casilla por otra vía.
-3. **Si dice «NO SE CIERRA».** Mostrar su salida: qué criterios tienen test y cuáles no, o por qué
-   no corrieron los tests. Para los criterios sin test, proponer el nombre de cada test
-   (`test_r<n>_<qué verifica>`) sin escribirlos: se escriben solo con OK explícito, y después se
-   vuelve al paso 2. **Terminar ahí:** no marcar la casilla y no preparar ni abrir un PR de cierre,
-   aunque pidan anotar los faltantes en el PR. Una excepción necesita cambiar primero el proceso con
-   el equipo; una respuesta ambigua no autoriza a cerrar.
-4. **Backlog.** La casilla la marca el verificador solo cuando todos los controles pasaron. Verificar
-   el diff antes de seguir. La correspondencia por nombre no prueba que un test sea correcto: el
-   revisor debe leerlo y compararlo con el criterio.
-5. **PR.** Escribir el cuerpo del PR:
-   - historia y link al spec;
-   - la tabla de trazabilidad;
-   - decisiones y desvíos: lo que el código descubrió y el spec no decía, y qué se hizo (reintentar,
-     replanear o escalar);
-   - qué tiene que mirar quien revisa.
+## Registrar el cierre después del merge
 
-   El PR va **contra el main del fork**, no contra el repo de la cursada. Con `gh` disponible, sacar
-   el fork de `git remote get-url origin` y usar
-   `gh pr create --repo <usuario>/<fork> --base main --title "MDA-n: <título>" --body-file <archivo>`.
-   Sin `--repo`, con un remoto `upstream`, `gh` puede apuntar al repo de la cursada. Si no hay `gh`,
-   mostrar el cuerpo para pegarlo y recordar que en la web la *base repository* es el fork.
-6. **Replanning.** Releer las fases que siguen en el backlog y proponer cambios de orden o de tamaño,
-   con una línea de por qué. No cambiar el backlog sin OK del equipo.
+1. Actualizá las referencias con `git fetch origin`. Usá una copia limpia en el
+   commit de `origin/main`, por ejemplo una rama de registro creada desde esa referencia.
+   Instalá el parser con `python3 -m pip install -r requirements-harness.txt` en el
+   entorno del verificador. Se necesita acceso de lectura a la API pública de GitHub.
+2. Reemplazá la clave y el número por los del **PR de fase** integrado. Por ejemplo,
+   para MDA-8 y su PR #26, el comando es el siguiente.
+
+   ```sh
+   python3 .agents/skills/cerrar-fase/verificar_cierre.py --fase MDA-8 --pr 26
+   ```
+
+   El verificador comprueba el PR de `origin`, su destino, la rama de fase y el
+   commit integrado. Corre la suite con Docker Compose y PostgreSQL aislado.
+   Solo marca la casilla si la suite pasa y cada criterio tiene un test aprobado.
+3. Ante `NO SE CIERRA`, informá el motivo y frená. No marques la casilla a mano.
+   Si pasa, revisá `git diff -- specs/backlog.md` y comprobá que solo cambió la
+   casilla de la fase. No vuelvas a abrir el PR de fase.
+4. Releé las fases pendientes y proponé ajustes justificados si hacen falta.
+   Cambiar el orden o el tamaño de las fases requiere acuerdo del equipo.
