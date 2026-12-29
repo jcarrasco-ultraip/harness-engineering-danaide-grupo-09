@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 import pytest
 from auth_helpers import login_as, ticket_rows
 from fastapi.testclient import TestClient
@@ -48,10 +50,25 @@ def test_r12_r13_ticket_detail_returns_the_complete_created_ticket(detail_contex
         (support_headers, tickets[1]),
     ):
         response = client.get(f"/tickets/{expected['id']}", headers=headers)
+        created_at = datetime.fromisoformat(expected["created_at"])
+        first_response_window, resolution_window = {
+            "Alta": (timedelta(hours=1), timedelta(hours=8)),
+            "Urgente": (timedelta(minutes=15), timedelta(hours=4)),
+        }[expected["priority"]]
 
         assert response.status_code == 200
         assert response.json() == {
             **expected, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None,
+            "sla": {
+                "first_response": {
+                    "due_at": (created_at + first_response_window).isoformat().replace("+00:00", "Z"),
+                    "status": "pendiente",
+                },
+                "resolution": {
+                    "due_at": (created_at + resolution_window).isoformat().replace("+00:00", "Z"),
+                    "status": "pendiente",
+                },
+            },
         }
 
     assert ticket_rows(engine) == before
@@ -150,13 +167,23 @@ def test_ticket_detail_documents_the_ticket_and_error_contract() -> None:
     detail_schema = schemas[detail_ref.rsplit("/", 1)[-1]]
     detail_fields = detail_schema["properties"]
     creation_fields = schemas[creation_ref.rsplit("/", 1)[-1]]["properties"]
-    assert set(detail_fields) == set(creation_fields) | {"receipt_acknowledgment", "first_response", "closed_at"}
+    assert set(detail_fields) == set(creation_fields) | {"receipt_acknowledgment", "first_response", "closed_at", "sla"}
     assert {field: detail_fields[field] for field in creation_fields} == creation_fields
     assert "closed_at" in detail_schema["required"]
     closed_at_types = detail_fields["closed_at"]["anyOf"]
     assert len(closed_at_types) == 2
     assert {"type": "string", "format": "date-time"} in closed_at_types
     assert {"type": "null"} in closed_at_types
+    assert "sla" in detail_schema["required"]
+    sla = schemas[detail_fields["sla"]["$ref"].rsplit("/", 1)[-1]]
+    assert set(sla["required"]) == set(sla["properties"]) == {"first_response", "resolution"}
+    for metric in sla["properties"].values():
+        metric_schema = schemas[metric["$ref"].rsplit("/", 1)[-1]]
+        fields = metric_schema["properties"]
+        assert set(metric_schema["required"]) == set(fields) == {"due_at", "status"}
+        assert fields["due_at"]["type"] == "string"
+        assert fields["due_at"]["format"] == "date-time"
+        assert set(fields["status"]["enum"]) == {"pendiente", "cumplido", "incumplido"}
 
     (parameter,) = detail["parameters"]
     assert parameter["name"] == "id"

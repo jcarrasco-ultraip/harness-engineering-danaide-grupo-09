@@ -120,12 +120,28 @@ credenciales inválidas responden con HTTP 401 y el mismo error genérico para u
 username inexistente o un password incorrecto.
 
 `GET /tickets/{id}` requiere `Authorization: Bearer <access_token>`. Devuelve
-HTTP 200 con los mismos campos que `POST /tickets`. Cada cliente puede consultar
-sus tickets y soporte puede consultar los de cualquier cliente. Un ticket ajeno
+HTTP 200 con los campos de `POST /tickets`, el acuse, la primera respuesta,
+la fecha de cierre y el objeto `sla`. Cada cliente puede consultar sus
+tickets y soporte puede consultar los de cualquier cliente. Un ticket ajeno
 para el cliente y un ticket inexistente devuelven el mismo cuerpo HTTP 404,
 `{"detail":{"code":"ticket_not_found"}}`. Con una sesión autorizada, un `id`
 que no sea un entero decimal positivo entre 1 y 9223372036854775807 devuelve
 HTTP 422 e identifica el parámetro de ruta `id`.
+
+El detalle incluye los vencimientos originales en UTC y el estado de cada
+SLA al consultar el ticket (`pendiente`, `cumplido` o `incumplido`).
+El siguiente fragmento corresponde a un ticket de prioridad Alta creado
+el viernes a las 22:00 UTC y cerrado media hora después sin respuesta.
+
+```json
+{
+  "first_response": null,
+  "sla": {
+    "first_response": {"due_at": "2026-12-25T23:00:00Z", "status": "incumplido"},
+    "resolution": {"due_at": "2026-12-26T06:00:00Z", "status": "cumplido"}
+  }
+}
+```
 
 La API queda disponible en `http://localhost:8000`. `/health/live` verifica que
 la aplicación responde y `/health/ready` verifica también la conexión a

@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 import pytest
 from auth_helpers import SYNTHETIC_PASSWORDS, login_as
 from fastapi.testclient import TestClient
@@ -29,7 +31,24 @@ def response_detail_context(auth_context, valid_ticket_payload):
 def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_response(response_detail_context):
     client, engine, headers, created = response_detail_context
     path = f"/tickets/{created['id']}"
-    pending = {**created, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None}
+    created_at = datetime.fromisoformat(created["created_at"])
+    pending_sla = {
+        "first_response": {
+            "due_at": (created_at + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+            "status": "pendiente",
+        },
+        "resolution": {
+            "due_at": (created_at + timedelta(hours=8)).isoformat().replace("+00:00", "Z"),
+            "status": "pendiente",
+        },
+    }
+    pending = {
+        **created,
+        "receipt_acknowledgment": "Recibimos tu solicitud.",
+        "first_response": None,
+        "closed_at": None,
+        "sla": pending_sla,
+    }
     for role in ("owner", "support"):
         response = client.get(path, headers=headers[role])
         assert response.status_code == 200
@@ -42,10 +61,11 @@ def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_respon
     with engine.begin() as connection:
         connection.execute(update(Ticket).where(Ticket.id == created["id"]).values(level=2))
 
+    answered_sla = {**pending_sla, "first_response": {**pending_sla["first_response"], "status": "cumplido"}}
     for role in ("owner", "support"):
         response = client.get(path, headers=headers[role])
         assert response.status_code == 200
-        assert response.json() == {**pending, "level": 2, "first_response": registered.json()}
+        assert response.json() == {**pending, "level": 2, "first_response": registered.json(), "sla": answered_sla}
 
     listed = client.get("/tickets", headers=headers["owner"])
     assert listed.status_code == 200
@@ -87,4 +107,7 @@ def test_r8_r9_r12_legacy_detail_can_show_first_response_without_an_automatic_re
         assert registered.status_code == 201
         answered = client.get(path, headers=headers)
         assert answered.status_code == 200
-        assert answered.json() == {**pending.json(), "first_response": registered.json()}
+        pending_ticket = pending.json()
+        pending_sla = pending_ticket["sla"]
+        answered_sla = {**pending_sla, "first_response": {**pending_sla["first_response"], "status": "cumplido"}}
+        assert answered.json() == {**pending_ticket, "first_response": registered.json(), "sla": answered_sla}
