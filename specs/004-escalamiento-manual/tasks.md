@@ -28,12 +28,12 @@ Partir de la rama de fase. Cubre R1–R6 y R8.
 
 Depende de T01. Cubre R7 y R9.
 
-- [ ] Tras escalar de 1 a 2, verificar que el agente de nivel 1 aún pueda
+- [x] Tras escalar de 1 a 2, verificar que el agente de nivel 1 aún pueda
   consultar pero ya no pueda responder, cerrar ni escalar a 3.
-- [ ] Ejecutar los casos de [concurrencia del plan](plan.md#concurrencia-y-validación)
+- [x] Ejecutar los casos de [concurrencia del plan](plan.md#concurrencia-y-validación)
   con ambos órdenes para cierre y primera respuesta. Comprobar el resultado
   de cada solicitud y los datos finales del ticket.
-- [ ] Correr la regresión completa, Ruff, trazabilidad y evaluación del spec.
+- [x] Correr la regresión completa, Ruff, trazabilidad y evaluación del spec.
 
 ## Evidencia por tarea
 
@@ -45,3 +45,17 @@ Escribir las pruebas en `tests/mda_5/` con nombres `test_r<n>_<comportamiento>`.
 Enlazar el spec en cada PR y registrar el fallo esperado, el resultado tras
 el cambio y la regresión afectada. Si T01 ya satisface las pruebas de T02,
 documentar el éxito inicial sin alterar el código para forzar un fallo.
+
+### T02
+
+Las seis pruebas nuevas pasaron en el primer intento sobre T01 (`da2fbd4`).
+Las solicitudes concurrentes esperaron por la fila en PostgreSQL antes de
+verificar los resultados HTTP y el estado persistido. La suite de MDA-5 pasó
+18 pruebas y la regresión completa pasó 359 pruebas y 2 subpruebas. También
+pasaron Ruff, la validación de Compose, los dos controles de trazabilidad y
+la evaluación del spec de MDA-5 (100/100).
+
+Se agregó el caso de dos escalamientos concurrentes al nivel 2 por un agente
+de nivel 1. La primera solicitud devuelve 200 y la segunda, 403. El ticket
+queda en nivel 2 y sin asignación. Con este caso, pasaron las 19 pruebas de
+MDA-5 sobre PostgreSQL.
