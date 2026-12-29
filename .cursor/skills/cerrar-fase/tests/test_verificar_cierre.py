@@ -1,12 +1,18 @@
 """Pruebas del cierre: requieren pytest instalado en el Python activo."""
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'verificar_cierre.py'
 GATE = SCRIPT.parents[3] / 'gates' / 'trazabilidad.py'
+sys.path.insert(0, str(SCRIPT.parent))
+import verificar_cierre as cierre  # noqa: E402
+
 SPEC_CON_CODIGO_MULTILINEA = (
     '# MDA-2\n\n## Criterios\n\n- **R1.** Uno\n\n'
     'Ejemplo literal: `marca\ncon <!-- en el código`.\n\n- **R2.** Dos\n'
@@ -18,7 +24,7 @@ class CierreTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='prueba-cierre-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        subprocess.run(['git', 'init', '-q', '-b', 'MDA-2-prueba', str(self.root)], check=True)
+        self.fase = 'MDA-2'
         (self.root / 'specs' / '002').mkdir(parents=True)
         self.spec = self.root / 'specs' / '002' / 'spec.md'
         self.spec.write_text('# MDA-2\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
@@ -33,10 +39,23 @@ class CierreTest(unittest.TestCase):
     def verificar(self, test_code, expected):
         if test_code is not None:
             self.escribir_tests('mda_2/test_demo.py', test_code)
-        result = subprocess.run([sys.executable, str(SCRIPT)], cwd=self.root, capture_output=True)
-        self.assertEqual(result.returncode == 0, expected, result.stderr.decode(errors='replace'))
+        # Estas pruebas aíslan la trazabilidad con pytest real y datos temporales.
+        # test_flujo_cierre cubre por separado las condiciones del merge y Compose.
+        def suite_local(reporte):
+            subprocess.run([sys.executable, '-m', 'pytest', 'tests', '-q', '--rootdir=.',
+                            '--junit-prefix=', '-o', 'junit_family=xunit1', f'--junitxml={reporte}'],
+                           check=True, capture_output=True)
+
+        error = io.StringIO()
+        with (
+            contextlib.chdir(self.root), contextlib.redirect_stderr(error),
+            patch.object(cierre, 'verificar_checkout'), patch.object(cierre, 'verificar_merge'),
+            patch.object(cierre, 'ejecutar_suite', suite_local),
+        ):
+            codigo = cierre.main(['--fase', self.fase, '--pr', '42'])
+        self.assertEqual(codigo == 0, expected, error.getvalue())
         self.assertEqual('[x]' in self.backlog.read_text(encoding='utf-8'), expected)
-        return result.stderr.decode(errors='replace')
+        return error.getvalue()
 
     def verificar_gate(self, expected):
         result = subprocess.run([sys.executable, str(GATE)], cwd=self.root, capture_output=True, text=True)
@@ -70,7 +89,7 @@ class CierreTest(unittest.TestCase):
         self.assertIn('sin test aprobado: R1, R2', salida)
 
     def test_mda_1_admite_tests_directos(self):
-        subprocess.run(['git', 'symbolic-ref', 'HEAD', 'refs/heads/MDA-1-prueba'], cwd=self.root, check=True)
+        self.fase = 'MDA-1'
         self.spec.write_text('# MDA-1\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
         self.backlog.write_text('- [ ] [MDA-1](x) Ensayo\n', encoding='utf-8')
         self.escribir_tests('test_legacy.py', 'def test_r1_r2_ok(): pass\n')
