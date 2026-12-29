@@ -1,7 +1,6 @@
 ---
 name: cerrar-fase
 description: Prepará o revisá el PR de fase de Mesa de Ayuda y, después de su merge en main del fork, registrá el cierre en el backlog. Usá esta skill ante pedidos como "cerrá la fase", "armá el PR" o "terminamos MDA-n".
-disable-model-invocation: true
 ---
 
 # Cerrar fase
@@ -41,7 +40,7 @@ Si el PR ya se integró, pasá directamente al registro del cierre.
    para MDA-8 y su PR #26, el comando es el siguiente.
 
    ```sh
-   python3 .cursor/skills/cerrar-fase/verificar_cierre.py --fase MDA-8 --pr 26
+   python3 .agents/skills/cerrar-fase/verificar_cierre.py --fase MDA-8 --pr 26
    ```
 
    El verificador comprueba el PR de `origin`, su destino, la rama de fase y el

@@ -1,7 +1,6 @@
 ---
 name: siguiente-fase
 description: Arranca la próxima fase del backlog. Toma la primera casilla sin marcar de specs/backlog.md, crea la rama de la fase, entrevista al equipo y escribe specs/NNN-<slug>/spec.md con criterios EARS. Usar cuando el equipo pide "¿qué sigue?", "arrancá la próxima fase" o "spec de la fase siguiente".
-disable-model-invocation: true
 ---
 
 # Siguiente fase

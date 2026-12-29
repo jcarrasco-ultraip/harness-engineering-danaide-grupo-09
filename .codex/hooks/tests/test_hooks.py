@@ -199,7 +199,7 @@ def test_terminal_y_lectura_aplican_la_misma_regla_env(ruta, permiso):
 
 @pytest.mark.parametrize("ruta", [
     "/repo/.env", "/repo/.env.local", r"C:\repo\.env.local", "/repo/secrets/token.txt", "/repo/certs/server.pem",
-    "/home/u/.cursor/mcp.json",
+    "/home/u/.codex/mcp.json",
 ])
 def test_lecturas_prohibidas(ruta):
     assert contexto.decidir(ruta)[0] == "deny"
