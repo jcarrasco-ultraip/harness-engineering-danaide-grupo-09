@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -9,6 +10,20 @@ import pytest
 
 @pytest.mark.parametrize("tool,command,blocked", [
     ("Bash", "git push origin HEAD:main", True),
+    ("Bash", "git -C . push origin HEAD:main", True),
+    ("Bash", "git push -u origin HEAD:feature", False),
+    ("Bash", "git -C . push origin feature", False),
+    ("Bash", "git -C ./ push origin HEAD:feature", True),
+    ("Bash", "git -C . status", False),
+    ("Bash", "git push origin HEAD:feature && git -C ../otro push origin HEAD:feature", True),
+    ("Bash", "pwsh -Command 'git push origin HEAD:feature'", True),
+    ("Bash", "cat .npmrc; git status", True),
+    ("Bash", "cat .pypirc|wc -l", True),
+    ("Bash", "cat <.netrc", True),
+    ("Bash", 'cat "dir con espacios/server.pem"&&git status', True),
+    ("Bash", r"Get-Content .\certs\server.key; git status", True),
+    ("Bash", "cat .npmrc.example; git status", False),
+    ("Bash", 'cat "a;b.txt" | wc -l', False),
     ("Bash", "cat secrets/token", True),
     ("Bash", 'cat "secrets/token # ejemplo"', True),
     ("Bash", "git status", False),
@@ -29,6 +44,17 @@ def test_codex(tmp_path, tool, command, blocked):
         assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
     else:
         assert output == {}
+
+
+@pytest.mark.skipif(not shutil.which("codex"), reason="Requiere la CLI de Codex")
+@pytest.mark.parametrize("args", [["git", "push"], ["git", "-C", ".", "push"]])
+def test_regla_de_codex_pide_confirmacion(args):
+    regla = Path(__file__).resolve().parents[2] / "rules" / "push.rules"
+    salida = subprocess.check_output(
+        ["codex", "execpolicy", "check", "--rules", str(regla), "--", *args, "origin", "feature"],
+        text=True,
+    )
+    assert json.loads(salida).get("decision") == "prompt"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Prueba del comando POSIX de Codex")

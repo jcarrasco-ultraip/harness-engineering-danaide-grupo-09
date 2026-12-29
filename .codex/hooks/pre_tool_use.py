@@ -11,6 +11,12 @@ import contexto
 import migraciones_inmutables
 
 
+# PreToolUse no admite "ask". Delegar solo comandos simples cubiertos por push.rules.
+PUSH_CON_CONFIRMACION = re.compile(
+    r"[ \t]*git[ \t]+(?:-C[ \t]+\.[ \t]+)?push(?:[ \t]+[\w./:@=,+%'\-\"~]+)*[ \t]*"
+)
+
+
 def verificar(evento):
     entrada = evento["tool_input"]["command"]
     cwd = Path(evento["cwd"]).resolve()
@@ -18,8 +24,12 @@ def verificar(evento):
         permiso, motivo = comandos.decidir(entrada, cwd=str(cwd))
         if permiso == "deny":
             return motivo
-        # La confirmación del push se configura en rules/push.rules.
-        rutas = shlex.split(entrada, comments=True, posix=False)
+        if permiso == "ask" and not PUSH_CON_CONFIRMACION.fullmatch(entrada):
+            return ("Para pedir confirmación, ejecutá git push por separado desde el "
+                    "directorio del repositorio de destino, sin envoltorios ni comandos adicionales.")
+        # Separar los operadores incluso sin espacios y preservar las rutas de Windows.
+        rutas = shlex.shlex(entrada, posix=False, punctuation_chars=True)
+        rutas.whitespace_split = True
     else:
         rutas = re.findall(r"^\*\*\* (?:(?:Add|Delete|Update) File|Move to): (.+)$",
                            entrada, re.MULTILINE)

@@ -8,7 +8,7 @@ Lo que ejercita criterio no viene hecho: el hook propio del grupo y el checklist
 | Workflow de gates | `.github/workflows/gates.yml` | En cada PR y en cada push a `main`: trazabilidad, eval, secretos, tests y lint |
 | Gate de trazabilidad | `gates/trazabilidad.py` | Una fase tachada en el backlog tiene un `test_r<n>_...` por criterio; si no, rojo |
 | Eval de los specs | `evals/eval_spec.py` | Rúbrica de 0 a 100: ids, forma EARS, tamaño, secciones, sin stack. Umbral arriba del archivo |
-| Hook `comandos` | `.codex/hooks/comandos.py` | Terminal: bloquea push a main, destinos ambiguos, push forzado, `--no-verify`, `rm -rf`, `curl \| sh` y archivos `.env` sensibles; la regla de Codex pide confirmación para el prefijo `git push` |
+| Hook `comandos` | `.codex/hooks/comandos.py` | Bloquea push a main, destinos ambiguos, push forzado, `--no-verify`, `rm -rf`, `curl \| sh` y archivos `.env` sensibles. Las [reglas de Codex](../.codex/rules/push.rules) piden confirmación para publicar ramas. |
 | Hook `contexto` | `.codex/hooks/contexto.py` | Intenta bloquear rutas sensibles explícitas en comandos y parches |
 | Hook `spec_primero` | `.codex/hooks/spec_primero.py` | Requiere spec antes de editar código |
 | Hook propio `migraciones_inmutables` | `.codex/hooks/migraciones_inmutables.py` | Bloquea escrituras y eliminaciones de migraciones presentes en `origin/main`; [alcance y pruebas](hook-migraciones-inmutables.md) |
@@ -16,7 +16,9 @@ Lo que ejercita criterio no viene hecho: el hook propio del grupo y el checklist
 | Checklist | `docs/checklist-harness-seguro.md` | Los controles del grupo y sus referencias para el TFI |
 
 `.codex/hooks.json` incluye los tres hooks del kit y el hook propio de migraciones. En un proyecto de confianza, revisá y habilitá los hooks de Codex. Desde la raíz, usá Python 3 disponible como `python3`.
-El adaptador controla comandos Bash y rutas de parches. La regla de confirmación cubre el prefijo `git push`.
+El adaptador revisa las rutas explícitas de los parches y de los comandos, incluso junto a operadores como `;`, `|` y `>`.
+Para publicar una rama, ejecutá `git push` o `git -C . push` como comando simple desde el repositorio de destino.
+Si el control pide confirmación y el comando queda fuera de esas dos formas, el adaptador lo bloquea.
 Los hooks solo cubren los eventos que interceptan.
 
 El gate de trazabilidad busca los tests de cada historia `MDA-<n>` en `tests/mda_<n>/` y sus
