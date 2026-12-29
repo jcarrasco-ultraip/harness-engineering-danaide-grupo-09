@@ -50,23 +50,22 @@ def test_r1_ticket_creation_persists_both_deadlines(auth_context, client_headers
     ids=["weekend", "spring-forward", "fall-back"],
 )
 def test_r1_insert_uses_elapsed_time(
-    isolated_engine, priority, created_utc, first_response_utc, resolution_utc,
+    db_connection, priority, created_utc, first_response_utc, resolution_utc,
 ):
-    with isolated_engine.begin() as connection:
-        connection.exec_driver_sql("SET LOCAL TIME ZONE 'America/New_York'")
-        category_id = _insert_catalog(connection)
-        row = connection.execute(
-            text("""
-                INSERT INTO tickets (client_id, category_id, priority, description, created_at)
-                VALUES (10001, :category_id, :priority, 'Solicitud sintética', :created_at)
-                RETURNING *
-            """),
-            {
-                "category_id": category_id,
-                "priority": priority,
-                "created_at": datetime.fromisoformat(created_utc).replace(tzinfo=UTC),
-            },
-        ).mappings().one()
+    db_connection.exec_driver_sql("SET LOCAL TIME ZONE 'America/New_York'")
+    category_id = _insert_catalog(db_connection)
+    row = db_connection.execute(
+        text("""
+            INSERT INTO tickets (client_id, category_id, priority, description, created_at)
+            VALUES (10001, :category_id, :priority, 'Solicitud sintética', :created_at)
+            RETURNING *
+        """),
+        {
+            "category_id": category_id,
+            "priority": priority,
+            "created_at": datetime.fromisoformat(created_utc).replace(tzinfo=UTC),
+        },
+    ).mappings().one()
 
     assert row["first_response_due_at"] == datetime.fromisoformat(first_response_utc).replace(tzinfo=UTC)
     assert row["resolution_due_at"] == datetime.fromisoformat(resolution_utc).replace(tzinfo=UTC)

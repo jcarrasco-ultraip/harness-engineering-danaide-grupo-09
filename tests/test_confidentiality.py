@@ -174,7 +174,7 @@ def test_r3_r4_r8_r14_ticket_errors_and_logs_protect_private_data(auth_context, 
 
 @pytest.mark.parametrize(("method", "path"), [("POST", "/tickets"), ("GET", "/tickets"), ("GET", "/tickets/1")])
 def test_r3_unexpected_session_errors_do_not_expose_exception_details(monkeypatch, caplog, method, path):
-    def failing_lookup(_token):
+    def failing_lookup(_engine, _token):
         raise RuntimeError(f"{DESCRIPTION_MARKER}; {PASSWORD_MARKER}; {RUNTIME_SECRET}")
 
     monkeypatch.setattr(ticket_module, "find_active_session_identity", failing_lookup)

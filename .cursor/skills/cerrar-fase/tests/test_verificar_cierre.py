@@ -41,8 +41,8 @@ class CierreTest(unittest.TestCase):
             self.escribir_tests('mda_2/test_demo.py', test_code)
         # Estas pruebas aíslan la trazabilidad con pytest real y datos temporales.
         # test_flujo_cierre cubre por separado las condiciones del merge y Compose.
-        def suite_local(reporte):
-            subprocess.run([sys.executable, '-m', 'pytest', 'tests', '-q', '--rootdir=.',
+        def suite_local(reporte, archivos):
+            subprocess.run([sys.executable, '-m', 'pytest', *(archivos or ['tests']), '-q', '--rootdir=.',
                             '--junit-prefix=', '-o', 'junit_family=xunit1', f'--junitxml={reporte}'],
                            check=True, capture_output=True)
 
@@ -50,6 +50,7 @@ class CierreTest(unittest.TestCase):
         with (
             contextlib.chdir(self.root), contextlib.redirect_stderr(error),
             patch.object(cierre, 'verificar_checkout'), patch.object(cierre, 'verificar_merge'),
+            patch.object(cierre, 'suite_aprobada_en_ci', return_value=False),
             patch.object(cierre, 'ejecutar_suite', suite_local),
         ):
             codigo = cierre.main(['--fase', self.fase, '--pr', '42'])

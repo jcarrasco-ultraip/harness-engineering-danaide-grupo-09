@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
@@ -7,7 +8,7 @@ from alembic.config import Config
 from auth_helpers import SYNTHETIC_PASSWORDS, session_for, session_headers
 from fastapi.testclient import TestClient
 from sqlalchemy import Table, create_engine, inspect, select
-from sqlalchemy.engine import Engine, URL
+from sqlalchemy.engine import Connection, Engine, URL
 from sqlalchemy.pool import NullPool
 
 from app.database import get_database_url
@@ -16,8 +17,37 @@ from app.models import Category, Client, Identity
 from app.seed import seed_initial_data
 
 
+@contextmanager
+def _temporary_database() -> Iterator[URL]:
+    source_url = get_database_url()
+    _require_test_database(source_url.database)
+    database_name = f"mda_{uuid4().hex}_test"
+    engine = create_engine(source_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    try:
+        with engine.connect() as connection:
+            _require_test_database(connection.exec_driver_sql("SELECT current_database()").scalar_one())
+            connection.exec_driver_sql(f"CREATE DATABASE {database_name}")
+            try:
+                yield source_url.set(database=database_name)
+            finally:
+                connection.exec_driver_sql(f"DROP DATABASE {database_name}")
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def worker_database(request: pytest.FixtureRequest) -> Iterator[None]:
+    # Nested, serial pytest invocations must keep their explicitly supplied URL.
+    if not hasattr(request.config, "workerinput"):
+        yield
+        return
+    with _temporary_database() as url, pytest.MonkeyPatch.context() as environment:
+        environment.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+        yield
+
+
 @pytest.fixture(scope="session")
-def migrated_engine() -> Iterator[Engine]:
+def migrated_engine(worker_database) -> Iterator[Engine]:
     database_url = get_database_url()
     _require_test_database(database_url.database)
     engine = create_engine(database_url)
@@ -40,11 +70,21 @@ def migrated_engine() -> Iterator[Engine]:
 @pytest.fixture
 def isolated_engine(migrated_engine: Engine) -> Iterator[Engine]:
     """Give each persistence test an empty database and remove its rows afterward."""
-    _clear_test_data(migrated_engine)
     try:
         yield migrated_engine
     finally:
         _clear_test_data(migrated_engine)
+
+
+@pytest.fixture
+def db_connection(migrated_engine: Engine) -> Iterator[Connection]:
+    """Rollback is enough for SQL-only cases that never need another connection."""
+    with migrated_engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            yield connection
+        finally:
+            transaction.rollback()
 
 
 @pytest.fixture(scope="session")
@@ -122,16 +162,8 @@ def _clear_test_data(engine: Engine) -> None:
 
 @pytest.fixture
 def fresh_database_url() -> Iterator[URL]:
-    source_url = get_database_url()
-    database_name = f"mda_{uuid4().hex}_test"
-    engine = create_engine(source_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
-
-    with engine.connect() as connection:
-        connection.exec_driver_sql(f"CREATE DATABASE {database_name}")
-        try:
-            yield source_url.set(database=database_name)
-        finally:
-            connection.exec_driver_sql(f"DROP DATABASE {database_name}")
+    with _temporary_database() as url:
+        yield url
 
 
 @pytest.fixture

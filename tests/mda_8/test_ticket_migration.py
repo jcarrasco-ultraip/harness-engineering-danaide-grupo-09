@@ -65,15 +65,14 @@ def test_r11_ticket_creation_records_receipt_without_first_response(
     ],
     ids=["text-without-date", "date-without-text"],
 )
-def test_migration_rejects_incomplete_first_response(isolated_engine, incomplete_response) -> None:
-    with isolated_engine.begin() as connection:
-        connection.execute(Client.__table__.insert().values(id=10001))
-        category_id = connection.scalar(
-            Category.__table__.insert().values(name="Accesos").returning(Category.id)
-        )
+def test_migration_rejects_incomplete_first_response(db_connection, incomplete_response) -> None:
+    db_connection.execute(Client.__table__.insert().values(id=10001))
+    category_id = db_connection.scalar(
+        Category.__table__.insert().values(name="Accesos").returning(Category.id)
+    )
 
-    with pytest.raises(IntegrityError) as error, isolated_engine.begin() as connection:
-        connection.execute(
+    with pytest.raises(IntegrityError) as error, db_connection.begin_nested():
+        db_connection.execute(
             Ticket.__table__.insert().values(
                 client_id=10001,
                 category_id=category_id,

@@ -36,6 +36,7 @@ class FlujoCierreTest(unittest.TestCase):
             'head': {'ref': 'MDA-2-asignacion'},
         }
         self.consulta = self.enterContext(patch.object(cierre, 'consultar_pr', return_value=self.pr))
+        self.github = self.enterContext(patch.object(cierre, 'consultar_github', return_value={'workflow_runs': []}))
         self.docker = self.enterContext(patch.object(cierre, 'compose', side_effect=self.ejecutar))
 
     def git(self, *args):
@@ -64,6 +65,49 @@ class FlujoCierreTest(unittest.TestCase):
         self.verificar(exito=True)
         self.consulta.assert_called_once_with('grupo/fork', 42)
         self.assertEqual([c.args[0] for c in self.docker.call_args_list], ['down', 'build', 'run', 'down'])
+        self.assertIn('tests', self.docker.call_args_list[2].args)
+
+    def evidencia_ci(self):
+        sha = self.pr['merge_commit_sha']
+        run = {
+            'id': 73, 'run_attempt': 2, 'head_sha': sha, 'head_branch': 'main', 'event': 'push',
+            'repository': {'full_name': 'grupo/fork'}, 'path': '.github/workflows/gates.yml',
+            'status': 'completed', 'conclusion': 'success',
+        }
+        job = {
+            'name': 'Gates de MDA-1', 'head_sha': sha, 'conclusion': 'success',
+            'steps': [{'name': 'Ejecutar la suite completa sobre PostgreSQL limpio', 'conclusion': 'success'}],
+        }
+        return run, job
+
+    def test_ci_del_mismo_commit_ejecuta_solo_la_fase_y_exige_su_reporte(self):
+        run, job = self.evidencia_ci()
+        self.github.side_effect = [{'workflow_runs': [run]}, {'jobs': [job]}]
+        self.verificar(exito=True)
+        self.github.assert_called_with('grupo/fork', 'actions/runs/73/attempts/2/jobs')
+        args = self.docker.call_args_list[2].args
+        self.assertIn('tests/mda_2/test_demo.py', args)
+        self.assertNotIn('tests', args)
+
+    def test_ci_incompleta_o_ajena_conserva_la_regresion(self):
+        run, job = self.evidencia_ci()
+        for cambio in (
+            {'head_sha': 'a' * 40}, {'event': 'pull_request'}, {'head_branch': 'otra'},
+            {'repository': {'full_name': 'otro/fork'}}, {'conclusion': 'failure'},
+            {'status': 'in_progress'}, {'path': '.github/workflows/otro.yml'},
+        ):
+            with self.subTest(cambio=cambio):
+                self.github.side_effect = [{'workflow_runs': [run | cambio]}]
+                self.assertFalse(cierre.suite_aprobada_en_ci('grupo/fork', run['head_sha']))
+        for cambio in ({'steps': []}, {'head_sha': 'b' * 40}, {'conclusion': 'skipped'}):
+            with self.subTest(cambio=cambio):
+                self.github.side_effect = [{'workflow_runs': [run]}, {'jobs': [job | cambio]}]
+                self.assertFalse(cierre.suite_aprobada_en_ci('grupo/fork', run['head_sha']))
+
+    def test_ci_inaccesible_conserva_la_suite_completa(self):
+        self.github.side_effect = OSError('sin conexión')
+        self.verificar(exito=True)
+        self.assertIn('tests', self.docker.call_args_list[2].args)
 
     def test_rama_de_registro_admite_un_merge_anterior_a_la_punta_de_main(self):
         self.git('commit', '--allow-empty', '-qm', 'otro')

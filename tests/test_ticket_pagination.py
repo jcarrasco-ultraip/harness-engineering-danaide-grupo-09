@@ -2,9 +2,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from auth_helpers import insert_tickets
+from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.engine import Engine
 
+from app.main import app
 from app.models import Category, Ticket
 
 
@@ -205,3 +207,30 @@ def test_r25_count_and_items_share_a_read_only_snapshot_during_a_concurrent_inse
     assert following.status_code == 200
     assert following.json()["total"] == len(tickets) + 1
     assert following.json()["items"][0]["id"] == inserted_ids[0]
+
+
+def test_list_snapshot_releases_read_only_mode_before_next_write(
+    support_headers, valid_ticket_payload,
+):
+    pools = []
+    disposed = []
+
+    def record_pool(connection):
+        pools.append(connection.engine.pool)
+
+    def record_disposal(engine):
+        disposed.append(engine)
+
+    event.listen(Engine, "engine_connect", record_pool)
+    event.listen(Engine, "engine_disposed", record_disposal)
+    try:
+        with TestClient(app) as client:
+            assert client.get("/tickets", headers=support_headers).status_code == 200
+            created = client.post("/tickets", headers=support_headers, json=valid_ticket_payload)
+            assert created.status_code == 201
+            assert len(set(pools)) == 1
+            assert not disposed
+        assert len(disposed) == 1
+    finally:
+        event.remove(Engine, "engine_connect", record_pool)
+        event.remove(Engine, "engine_disposed", record_disposal)

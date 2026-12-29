@@ -267,11 +267,11 @@ def test_r3_ticket_session_is_inactive_at_expiration(
     monkeypatch.setattr(auth, "datetime", clock)
 
     clock.now.return_value = expires_at - timedelta(microseconds=1)
-    assert find_active_session_identity(token) == AuthenticatedIdentity(
+    assert find_active_session_identity(engine, token) == AuthenticatedIdentity(
         identity_id=identity_id, role="client", client_id=10001
     )
     clock.now.return_value = expires_at
-    assert find_active_session_identity(token) is None
+    assert find_active_session_identity(engine, token) is None
 
 
 def test_r3_rejects_session_expiring_during_lookup(

@@ -29,9 +29,42 @@ def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
 
 
-def consultar_pr(repo, numero):
-    with urlopen(f'https://api.github.com/repos/{repo}/pulls/{numero}', timeout=15) as respuesta:
+def consultar_github(repo, ruta):
+    with urlopen(f'https://api.github.com/repos/{repo}/{ruta}', timeout=15) as respuesta:
         return json.load(respuesta)
+
+
+def consultar_pr(repo, numero):
+    return consultar_github(repo, f'pulls/{numero}')
+
+
+def suite_aprobada_en_ci(repo, commit):
+    """Solo el último intento de gates en el mismo main puede sustituir la regresión local."""
+    try:
+        ruta = f'actions/workflows/gates.yml/runs?event=push&branch=main&head_sha={commit}&per_page=1'
+        runs = consultar_github(repo, ruta)['workflow_runs']
+        if not runs:
+            return False
+        run = runs[0]
+        if not (
+            run['head_sha'] == commit and run['head_branch'] == 'main' and run['event'] == 'push'
+            and run['repository']['full_name'].lower() == repo.lower()
+            and run['path'] == '.github/workflows/gates.yml'
+            and run['status'] == 'completed' and run['conclusion'] == 'success'
+        ):
+            return False
+        ruta = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs"
+        return any(
+            job['name'] == 'Gates de MDA-1' and job['head_sha'] == commit
+            and job['conclusion'] == 'success' and any(
+                step['name'] == 'Ejecutar la suite completa sobre PostgreSQL limpio'
+                and step['conclusion'] == 'success' for step in job['steps']
+            )
+            for job in consultar_github(repo, ruta)['jobs']
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        # Sin evidencia verificable se conserva el control local completo.
+        return False
 
 
 def verificar_merge(key, numero):
@@ -53,6 +86,7 @@ def verificar_merge(key, numero):
     integrado = subprocess.run(['git', 'merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main'], check=False)
     if integrado.returncode:
         raise ValueError(f'origin/main no contiene el merge del PR #{numero}. Actualizá el fork local')
+    return repo
 
 
 def verificar_checkout():
@@ -67,13 +101,14 @@ def compose(*args):
                    check=True)
 
 
-def ejecutar_suite(report):
+def ejecutar_suite(report, archivos=()):
     # xunit1 conserva el archivo y la clase para distinguir tests homónimos.
+    seleccion = archivos or ('tests', '-n', '4', '--dist=worksteal')
     try:
         compose('down')
         compose('build', 'test')
         compose('run', '--rm', '-v', f'{report.parent}:/tmp/cierre', 'test',
-                'pytest', 'tests', '-q', '--rootdir=.', '--junit-prefix=', '-o', 'junit_family=xunit1',
+                'pytest', *seleccion, '-q', '--rootdir=.', '--junit-prefix=', '-o', 'junit_family=xunit1',
                 '--junitxml=/tmp/cierre/pytest.xml')
     finally:
         compose('down')
@@ -130,16 +165,23 @@ def main(argv=None):
         return fail(f'falta la carpeta {CARPETA_TESTS}; criterios sin test: {lista(expected)}')
     try:
         commit = verificar_checkout()
-        verificar_merge(key, args.pr)
+        repo = verificar_merge(key, args.pr)
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as exc:
         return fail(f'no se pudo confirmar el merge de {key} ({exc})')
     tests_fase = tests_de_fase(key, carpeta, root)
+    archivos = []
+    if suite_aprobada_en_ci(repo, commit):
+        archivos = sorted(archivo.relative_to(root).as_posix() for archivo in archivos_de_tests(key, carpeta))
+    if archivos:
+        print(f'CI aprobada en {commit}. Se ejecutan los tests de {key}.')
+    else:
+        print('Se ejecuta la suite completa localmente.')
     con_nombre = set().union(*tests_fase.values()) & expected
     detalle = f'con test por nombre: {lista(con_nombre)}; sin test: {lista(expected - con_nombre)}'
     with tempfile.TemporaryDirectory(prefix='cierre-fase-') as tmp:
         report = Path(tmp) / 'pytest.xml'
         try:
-            ejecutar_suite(report)
+            ejecutar_suite(report, archivos)
         except (OSError, subprocess.CalledProcessError) as exc:
             return fail(f'los tests fallaron o no se pudo completar Docker Compose ({exc}). {detalle}')
         if not report.is_file():
