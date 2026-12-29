@@ -1,138 +1,74 @@
-"""Controles del PR y del proyecto Compose, sin acceder a GitHub ni a Docker."""
+"""Controles del estado de Git y del proyecto Compose sin acceder a Docker."""
 import contextlib
 import io
+from pathlib import Path
 import subprocess
 import sys
-import tempfile
-import unittest
-from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import verificar_cierre as cierre  # noqa: E402
 
 
-class FlujoCierreTest(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.enterContext(contextlib.chdir(temp.name))
-        self.git('init', '-q', '-b', 'main')
-        self.git('remote', 'add', 'origin', 'git@github.com:grupo/fork.git')
-        self.backlog = Path('specs/backlog.md')
-        Path('specs/002').mkdir(parents=True)
-        self.backlog.write_text('- [ ] MDA-2 Ensayo\n')
-        Path('specs/002/spec.md').write_text('# MDA-2\n- **R1.** Uno\n')
-        Path('tests/mda_2').mkdir(parents=True)
-        Path('tests/mda_2/test_demo.py').write_text('def test_r1_ok(): pass\n')
-        self.git('add', '.')
-        self.git('config', 'user.name', 'Pruebas')
-        self.git('config', 'user.email', 'test@example.org')
-        self.git('commit', '-qm', 'fase')
-        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
-        self.pr = {
-            'merged': True, 'merge_commit_sha': self.git('rev-parse', 'HEAD'),
-            'base': {'ref': 'main', 'repo': {'full_name': 'grupo/fork'}},
-            'head': {'ref': 'MDA-2-asignacion'},
-        }
-        self.consulta = self.enterContext(patch.object(cierre, 'consultar_pr', return_value=self.pr))
-        self.docker = self.enterContext(patch.object(cierre, 'compose', side_effect=self.ejecutar))
+def commit(root, *args):
+    subprocess.run(['git', '-c', 'user.name=Pruebas', '-c', 'user.email=test@example.org',
+                    'commit', '-qm', 'Datos de prueba', *args], cwd=root, check=True)
 
-    def git(self, *args):
-        return subprocess.check_output(['git', *args], text=True).strip()
 
-    def ejecutar(self, *args):
-        if args[0] == 'run':
-            volumen = args[args.index('-v') + 1]
-            carpeta, destino = volumen.split(':')
-            self.assertIn(f'--junitxml={destino}/pytest.xml', args)
-            self.assertIn('test', args)
-            (Path(carpeta) / 'pytest.xml').write_text(
-                '<testsuite><testcase file="tests/mda_2/test_demo.py" '
-                'classname="tests.mda_2.test_demo" name="test_r1_ok"/></testsuite>'
-            )
+@pytest.mark.parametrize('cambio', ['spec', 'commit', 'rama'])
+def test_cambio_durante_la_suite_impide_marcar(tmp_path, monkeypatch, cambio):
+    root = tmp_path / 'repo'
+    root.mkdir()
+    monkeypatch.chdir(root)
+    subprocess.run(['git', 'init', '-qb', 'MDA-2-prueba'], check=True)
+    spec = Path('specs/002/spec.md')
+    spec.parent.mkdir(parents=True)
+    spec.write_text('# MDA-2\n- **R1.** Uno\n', encoding='utf-8')
+    backlog = Path('specs/backlog.md')
+    antes = '- [ ] MDA-2 Ensayo\n'
+    backlog.write_text(antes, encoding='utf-8')
+    test = Path('tests/mda_2/test_demo.py')
+    test.parent.mkdir(parents=True)
+    test.write_text('def test_r1_ok(): pass\n', encoding='utf-8')
+    subprocess.run(['git', 'add', '.'], check=True)
+    commit(root)
 
-    def verificar(self, exito=False):
-        error = io.StringIO()
-        with contextlib.redirect_stderr(error):
-            codigo = cierre.main(['--fase', 'MDA-2', '--pr', '42'])
-        self.assertEqual(codigo, 0 if exito else 1, error.getvalue())
-        self.assertEqual(self.backlog.read_text(), '- [x] MDA-2 Ensayo\n' if exito else '- [ ] MDA-2 Ensayo\n')
-        return error.getvalue()
+    def suite(root, report):
+        report.write_text(
+            '<testsuite><testcase file="tests/mda_2/test_demo.py" '
+            'classname="tests.mda_2.test_demo" name="test_r1_ok"/></testsuite>',
+            encoding='utf-8',
+        )
+        if cambio == 'spec':
+            spec.write_text('# MDA-2\n- **R2.** Otro\n', encoding='utf-8')
+        elif cambio == 'commit':
+            commit(root, '--allow-empty')
+        else:
+            subprocess.run(['git', 'switch', '-qc', 'MDA-3-otra'], check=True)
+        return subprocess.CompletedProcess([], 0)
 
-    def test_pr_integrado_desde_main(self):
-        self.verificar(exito=True)
-        self.consulta.assert_called_once_with('grupo/fork', 42)
-        self.assertEqual([c.args[0] for c in self.docker.call_args_list], ['down', 'build', 'run', 'down'])
+    monkeypatch.setattr(sys, 'argv', ['verificar_cierre.py', '--marcar'])
+    error = io.StringIO()
+    with patch.object(cierre, 'correr_suite', suite), contextlib.redirect_stderr(error):
+        assert cierre.main() == 1
+    assert 'cambió' in error.getvalue()
+    assert backlog.read_text(encoding='utf-8') == antes
 
-    def test_rama_de_registro_admite_un_merge_anterior_a_la_punta_de_main(self):
-        self.git('commit', '--allow-empty', '-qm', 'otro')
-        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
-        self.git('switch', '-qc', 'registro')
-        self.verificar(exito=True)
 
-    def test_cambios_durante_la_suite_impiden_registrar_el_cierre(self):
-        def cambiar_spec(*args):
-            self.ejecutar(*args)
-            if args[0] == 'run':
-                Path('specs/002/spec.md').write_text('# MDA-2\n- **R2.** Otro\n')
+def test_compose_aislado_se_retira_aunque_falle_la_suite(tmp_path):
+    (tmp_path / 'compose.yaml').touch()
+    carpeta = tmp_path / 'cierre-fase-ejemplo'
+    report = carpeta / 'pytest.xml'
+    run_fallido = subprocess.CompletedProcess([], 1)
+    down_correcto = subprocess.CompletedProcess([], 0)
+    with patch.object(cierre.subprocess, 'run', side_effect=[run_fallido, down_correcto]) as run:
+        assert cierre.correr_suite(tmp_path, report).returncode == 1
 
-        self.docker.side_effect = cambiar_spec
-        self.assertIn('copia limpia', self.verificar())
-
-    def test_cambio_de_commit_durante_la_suite_invalida_el_reporte(self):
-        def avanzar_main(*args):
-            self.ejecutar(*args)
-            if args[0] == 'run':
-                self.git('commit', '--allow-empty', '-qm', 'cambio')
-                self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
-
-        self.docker.side_effect = avanzar_main
-        self.verificar()
-
-    def test_pr_sin_merge_o_ajeno_no_ejecuta_compose(self):
-        for cambio in (
-            {'merged': False}, {'head': {'ref': 'MDA-20-distinta'}},
-            {'base': {'ref': 'MDA-2-asignacion', 'repo': {'full_name': 'grupo/fork'}}},
-            {'base': {'ref': 'main', 'repo': {'full_name': 'otro/repo'}}},
-            {'merge_commit_sha': 'a' * 40}, {'merge_commit_sha': None},
-        ):
-            with self.subTest(cambio=cambio):
-                self.consulta.return_value = self.pr | cambio
-                self.verificar()
-                self.docker.assert_not_called()
-
-    def test_github_inaccesible_no_marca(self):
-        self.consulta.side_effect = OSError('sin conexión')
-        self.verificar()
-        self.docker.assert_not_called()
-
-    def test_rama_sin_integrar_no_marca(self):
-        self.git('switch', '-qc', 'MDA-2-asignacion')
-        self.git('commit', '--allow-empty', '-qm', 'otro')
-        self.verificar()
-        self.docker.assert_not_called()
-
-    def test_sin_argumentos_no_marca_aunque_la_rama_identifique_la_fase(self):
-        self.git('switch', '-qc', 'MDA-2-asignacion')
-        resultado = subprocess.run([sys.executable, cierre.__file__], capture_output=True)
-        self.assertNotEqual(resultado.returncode, 0)
-        self.assertEqual(self.backlog.read_text(), '- [ ] MDA-2 Ensayo\n')
-
-    def test_fallo_de_compose_limpia_y_no_marca(self):
-        for paso in ('build', 'run', 'down final'):
-            with self.subTest(paso=paso):
-                self.docker.reset_mock()
-
-                def fallar(*args):
-                    if args[0] == paso or (paso == 'down final' and self.docker.call_count == 4):
-                        raise subprocess.CalledProcessError(1, args)
-                    self.ejecutar(*args)
-
-                self.docker.side_effect = fallar
-                self.verificar()
-                self.assertEqual(self.docker.call_args.args, ('down',))
-
-    def test_reporte_ausente_no_marca(self):
-        self.docker.side_effect = None
-        self.verificar()
+    comando_run, comando_down = (call.args[0] for call in run.call_args_list)
+    prefijo = ['docker', 'compose', '--project-name', carpeta.name, '--profile', 'test']
+    assert comando_run[:len(prefijo)] == prefijo
+    assert f'{carpeta}:/tmp/cierre' in comando_run
+    assert '--junitxml=/tmp/cierre/pytest.xml' in comando_run
+    assert comando_down == [*prefijo, 'down']

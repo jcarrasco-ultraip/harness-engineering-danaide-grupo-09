@@ -1,53 +1,30 @@
 ---
 name: cerrar-fase
-description: Prepará o revisá el PR de fase de Mesa de Ayuda y, después de su merge en main del fork, registrá el cierre en el backlog. Usá esta skill ante pedidos como "cerrá la fase", "armá el PR" o "terminamos MDA-n".
+description: Verifica la fase integrada, incluye el cierre del backlog en su PR y prepara la revisión final. Usar cuando el equipo dice "cerrá la fase" o "terminamos MDA-n".
 ---
 
 # Cerrar fase
 
-Seguí [AGENTS.md](../../../AGENTS.md) y la [constitución](../../../constitution.md#forma-de-trabajo).
-El merge del PR de fase cierra la fase. Lo hace una persona del grupo con CI aprobada
-y revisión de otro integrante. Solo después se registra el cierre en el backlog.
-
-Desde la raíz, identificá la clave `MDA-n`, su entrada en [el backlog](../../../specs/backlog.md)
-y el PR de la rama de fase hacia `main` del fork indicado por `git remote get-url origin`.
-Leé el spec, el plan y las tareas. Si falta el spec o hay dudas sobre la fase, frená.
-Si el PR ya se integró, pasá directamente al registro del cierre.
-
-## Antes del merge
-
-1. Comprobá que los PR de tarea estén integrados según sus dependencias. Corré la
-   suite completa con el proyecto aislado y los comandos de [AGENTS.md](../../../AGENTS.md#cómo-se-corre).
-   Ejecutá el último `down` incluso si falla la suite. Corré el lint, la validación de
-   Compose y los controles del plan. **No ejecutes `verificar_cierre.py` en esta etapa.**
-2. Contrastá cada criterio `R<n>` con las pruebas aprobadas de la fase y revisá qué
-   comprueban. Si fallan controles o faltan pruebas, informá la evidencia, proponé
-   los nombres `test_r<n>_<comportamiento>` que falten y frená. No escribas esas
-   pruebas sin el OK del equipo.
-3. Prepará un único PR de fase hacia `main` del fork. Si ya existe, revisalo y evitá
-   duplicarlo. Incluí historia, enlace al spec, tabla de criterios y tests, evidencia
-   de validación, decisiones, desvíos y puntos para revisar. Con `gh`, indicá
-   `--repo <usuario>/<fork>` y `--base main`. Sin `gh`, entregá el cuerpo para la web.
-4. Mientras el PR esté pendiente, dejá la casilla sin marcar y frená.
-
-## Registrar el cierre después del merge
-
-1. Actualizá las referencias con `git fetch origin`. Usá una copia limpia en el
-   commit de `origin/main`, por ejemplo una rama de registro creada desde esa referencia.
-   Instalá el parser con `python3 -m pip install -r requirements-harness.txt` en el
-   entorno del verificador. Se necesita acceso de lectura a la API pública de GitHub.
-2. Reemplazá la clave y el número por los del **PR de fase** integrado. Por ejemplo,
-   para MDA-8 y su PR #26, el comando es el siguiente.
-
-   ```sh
-   python3 .agents/skills/cerrar-fase/verificar_cierre.py --fase MDA-8 --pr 26
-   ```
-
-   El verificador comprueba el PR de `origin`, su destino, la rama de fase y el
-   commit integrado. Corre la suite con Docker Compose y PostgreSQL aislado.
-   Solo marca la casilla si la suite pasa y cada criterio tiene un test aprobado.
-3. Ante `NO SE CIERRA`, informá el motivo y frená. No marques la casilla a mano.
-   Si pasa, revisá `git diff -- specs/backlog.md` y comprobá que solo cambió la
-   casilla de la fase. No vuelvas a abrir el PR de fase.
-4. Releé las fases pendientes y proponé ajustes justificados si hacen falta.
-   Cambiar el orden o el tamaño de las fases requiere acuerdo del equipo.
+1. **Fase.** Identificá el PR de la fase indicada o de la rama actual en el fork
+   de `origin`. Confirmá la clave MDA, el spec y la rama de integración. Si hay
+   ambigüedad, pedí el número de PR. Si ya se integró, comprobá la casilla en
+   `main` e informá cualquier discrepancia sin duplicar el PR.
+2. **Tareas.** Usá `$revisar-tareas` para cotejar `tasks.md` con los PRs de esa
+   fase y revisar los pendientes en orden de dependencias. Si el equipo autorizó
+   integrar, hacelo con los controles de ese skill. Frená si falta integrar
+   alguna tarea o si el PR de fase todavía apunta a una base provisional.
+3. **Revisión.** Trabajá en la rama de fase actualizada y usá `$revisar-tareas` sobre el diff
+   completo contra `main` del fork. Verificá cada criterio contra el contenido de
+   sus tests. Si hay bloqueos, informalos y frená.
+4. **Verificación.** Desde la raíz de una copia limpia, con Docker Compose y las dependencias de
+   `requirements-harness.txt`, ejecutá
+   `python .agents/skills/cerrar-fase/verificar_cierre.py --marcar`.
+   Sin `--marcar` solo verifica. Si dice «NO SE CIERRA», mostrá el diagnóstico,
+   proponé los tests faltantes y frená sin preparar el cierre.
+5. **Backlog y PR.** Revisá que solo cambie la casilla de la fase. Incluí ese
+   cambio en un commit y publicalo en la rama de integración. Actualizá el PR existente con historia,
+   spec, tareas, trazabilidad, evidencia, desvíos y puntos a revisar.
+   Usá `gh api --method PATCH 'repos/<fork>/pulls/<número>' --field 'body=@<archivo>' --silent`.
+6. **Cierre.** Dejá el PR listo para que otro integrante revise el commit vigente,
+   incluida la casilla. El merge a `main` con CI aprobada hace efectivo el cierre.
+   Tras el merge comprobá la casilla y proponé ajustes al backlog si hay motivos.

@@ -1,13 +1,15 @@
-"""Registra una fase ya integrada en el main del fork. Ver SKILL.md."""
+"""Verifica la fase. Con --marcar incluye el cierre en el backlog del PR.
+
+Uso: python .agents/skills/cerrar-fase/verificar_cierre.py [--marcar]
+Los tests acreditan criterios de su propia fase según las rutas y los prefijos del gate
+de trazabilidad. La revisión humana sigue siendo necesaria para verificar su contenido.
+"""
 import argparse
-import json
-import re
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from urllib.request import urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'gates'))
 from trazabilidad import (  # noqa: E402
@@ -25,58 +27,28 @@ from trazabilidad import (  # noqa: E402
 CARPETA_TESTS = 'tests'
 
 
-def git(*args):
-    return subprocess.check_output(['git', *args], text=True).strip()
+def correr_suite(root, report):
+    # xunit1 incluye la ruta relativa y el prefijo vacío estabiliza el nombre del módulo.
+    pytest = ['-m', 'pytest', 'tests', '-q', '--rootdir=.', '--junit-prefix=', '-o', 'junit_family=xunit1']
+    if not (root / 'compose.yaml').is_file():  # Repositorios sintéticos de las pruebas del harness.
+        return subprocess.run([sys.executable, *pytest, f'--junitxml={report}'], cwd=root, check=False)
 
-
-def consultar_pr(repo, numero):
-    with urlopen(f'https://api.github.com/repos/{repo}/pulls/{numero}', timeout=15) as respuesta:
-        return json.load(respuesta)
-
-
-def verificar_merge(key, numero):
-    remoto = git('remote', 'get-url', 'origin').removesuffix('.git')
-    match = re.fullmatch(r'(?:https://|ssh://git@|git@)github\.com[:/]([\w.-]+/[\w.-]+)', remoto)
-    if not match:
-        raise ValueError('no se pudo identificar el fork de GitHub en origin')
-    repo = match[1]
-    pr = consultar_pr(repo, numero)
-    if pr['merged'] is not True:
-        raise ValueError(f'el PR #{numero} aún no se integró')
-    if pr['base']['ref'] != 'main' or pr['base']['repo']['full_name'].lower() != repo.lower():
-        raise ValueError(f'el destino del PR #{numero} debe ser main de {repo}')
-    if not pr['head']['ref'].upper().startswith(key + '-'):
-        raise ValueError(f'la rama del PR #{numero} no corresponde a {key}')
-    sha = pr['merge_commit_sha']
-    if not sha or not re.fullmatch('[0-9a-f]{40}', sha):
-        raise ValueError(f'falta el commit de integración del PR #{numero}')
-    integrado = subprocess.run(['git', 'merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main'], check=False)
-    if integrado.returncode:
-        raise ValueError(f'origin/main no contiene el merge del PR #{numero}. Actualizá el fork local')
-
-
-def verificar_checkout():
-    head = git('rev-parse', 'HEAD')
-    if head != git('rev-parse', 'refs/remotes/origin/main') or git('status', '--porcelain'):
-        raise ValueError('se requiere una copia limpia en el commit de origin/main')
-    return head
-
-
-def compose(*args):
-    subprocess.run(['docker', 'compose', '--project-name', 'mesa-ayuda-test', '--profile', 'test', *args],
-                   check=True)
-
-
-def ejecutar_suite(report):
-    # xunit1 conserva el archivo y la clase para distinguir tests homónimos.
+    compose = ['docker', 'compose', '--project-name', report.parent.name, '--profile', 'test']
     try:
-        compose('down')
-        compose('build', 'test')
-        compose('run', '--rm', '-v', f'{report.parent}:/tmp/cierre', 'test',
-                'pytest', 'tests', '-q', '--rootdir=.', '--junit-prefix=', '-o', 'junit_family=xunit1',
-                '--junitxml=/tmp/cierre/pytest.xml')
+        return subprocess.run([
+            *compose, 'run', '--build', '--rm', '-v', f'{report.parent}:/tmp/cierre',
+            'test', 'python', *pytest, '--junitxml=/tmp/cierre/pytest.xml',
+        ], cwd=root, check=False)
     finally:
-        compose('down')
+        subprocess.run([*compose, 'down'], cwd=root, check=True)
+
+
+def verificar_checkout(root):
+    if subprocess.check_output(['git', 'status', '--porcelain'], cwd=root, text=True).strip():
+        raise ValueError('se requiere una copia limpia')
+    branch = subprocess.check_output(['git', 'branch', '--show-current'], cwd=root, text=True).strip()
+    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    return branch, commit
 
 
 def fail(message):
@@ -99,15 +71,19 @@ def tests_de_fase(key, carpeta, root):
     return encontrados
 
 
-def main(argv=None):
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--fase', required=True, type=str.upper, help='Clave de la fase, por ejemplo MDA-9')
-    parser.add_argument('--pr', type=int, required=True, help='Número del PR de fase integrado')
-    args = parser.parse_args(argv)
-    key = args.fase
-    if not CLAVE.fullmatch(key) or args.pr < 1:
-        return fail('indicá una fase MDA-n y un número de PR positivo')
+    parser.add_argument('--marcar', action='store_true', help='marcar la fase si pasan todos los controles')
+    args = parser.parse_args()
     root = Path.cwd()
+    try:
+        branch, commit = verificar_checkout(root)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        return fail(f'no se pudo verificar la copia de trabajo ({exc})')
+    key_match = CLAVE.search(branch)
+    if not key_match:
+        return fail('la rama actual no identifica una fase MDA-n')
+    key = key_match.group().upper()
     backlog = root / BACKLOG
     if not backlog.is_file():
         return fail('falta specs/backlog.md')
@@ -116,8 +92,6 @@ def main(argv=None):
     if len(casillas) != 1:
         return fail(f'se esperaba una casilla de {key}; encontradas: {len(casillas)}')
     tachada, enlaces, marca = casillas[0]
-    if tachada:
-        return fail(f'la casilla de {key} ya está marcada')
     try:
         spec = spec_de(key, enlaces)
         if spec is None:
@@ -128,22 +102,18 @@ def main(argv=None):
     carpeta = root / CARPETA_TESTS
     if not carpeta.is_dir():
         return fail(f'falta la carpeta {CARPETA_TESTS}; criterios sin test: {lista(expected)}')
-    try:
-        commit = verificar_checkout()
-        verificar_merge(key, args.pr)
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as exc:
-        return fail(f'no se pudo confirmar el merge de {key} ({exc})')
     tests_fase = tests_de_fase(key, carpeta, root)
     con_nombre = set().union(*tests_fase.values()) & expected
     detalle = f'con test por nombre: {lista(con_nombre)}; sin test: {lista(expected - con_nombre)}'
     with tempfile.TemporaryDirectory(prefix='cierre-fase-') as tmp:
         report = Path(tmp) / 'pytest.xml'
         try:
-            ejecutar_suite(report)
+            result = correr_suite(root, report)
         except (OSError, subprocess.CalledProcessError) as exc:
-            return fail(f'los tests fallaron o no se pudo completar Docker Compose ({exc}). {detalle}')
-        if not report.is_file():
-            return fail(f'pytest no produjo el reporte. {detalle}')
+            return fail(f'no se pudo correr los tests ({exc}). Sin correr: {detalle}')
+        if result.returncode != 0 or not report.is_file():
+            return fail(f'los tests fallaron o no produjeron reporte (código {result.returncode}). '
+                        f'Sin correr: {detalle}')
         try:
             document = ET.parse(report)
         except (ET.ParseError, OSError) as exc:
@@ -163,12 +133,14 @@ def main(argv=None):
     if not backlog.is_file() or backlog.read_bytes().decode('utf-8') != content:
         return fail('specs/backlog.md cambió durante la verificación')
     try:
-        if verificar_checkout() != commit:
-            return fail('el commit cambió durante las pruebas')
-    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
-        return fail(f'no se pudo validar la copia de trabajo tras las pruebas ({exc})')
-    backlog.write_text(content[:marca] + 'x' + content[marca + 1:], encoding='utf-8', newline='')
-    print(f'{key}: PR #{args.pr} integrado, suite y criterios aprobados. Revisá el diff del backlog.')
+        if verificar_checkout(root) != (branch, commit):
+            return fail('la rama o el commit cambió durante las pruebas')
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        return fail(f'cambió la copia de trabajo durante las pruebas ({exc})')
+    if args.marcar and not tachada:
+        backlog.write_text(content[:marca] + 'x' + content[marca + 1:], encoding='utf-8', newline='')
+        print(f'{key}: backlog marcado.')
+    print(f'{key}: pytest aprobado y un test aprobado por criterio. Revisar los tests antes del merge.')
     return 0
 
 
