@@ -19,7 +19,7 @@ def verificar(evento):
         if permiso == "deny":
             return motivo
         # La confirmación del push se configura en rules/push.rules.
-        rutas = shlex.split(entrada, posix=False)
+        rutas = shlex.split(entrada, comments=True, posix=False)
     else:
         rutas = re.findall(r"^\*\*\* (?:(?:Add|Delete|Update) File|Move to): (.+)$",
                            entrada, re.MULTILINE)

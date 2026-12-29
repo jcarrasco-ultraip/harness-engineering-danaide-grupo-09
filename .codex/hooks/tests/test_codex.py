@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +10,9 @@ import pytest
 @pytest.mark.parametrize("tool,command,blocked", [
     ("Bash", "git push origin HEAD:main", True),
     ("Bash", "cat secrets/token", True),
+    ("Bash", 'cat "secrets/token # ejemplo"', True),
     ("Bash", "git status", False),
+    ("Bash", 'git status # "comentario', False),
     ("apply_patch", "*** Begin Patch\n*** Update File: app/main.py\n*** End Patch", True),
     ("apply_patch", "*** Begin Patch\n*** Add File: docs/a.md\n*** End Patch", False),
     ("apply_patch", "*** Begin Patch\n*** Delete File: .env\n*** End Patch", True),
@@ -26,3 +29,24 @@ def test_codex(tmp_path, tool, command, blocked):
         assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
     else:
         assert output == {}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Prueba del comando POSIX de Codex")
+def test_hook_desde_una_subcarpeta(tmp_path):
+    repo = tmp_path / "repo con espacios"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    hooks = Path(__file__).resolve().parents[2]
+    destino = repo / ".codex" / "hooks"
+    destino.mkdir(parents=True)
+    for script in (hooks / "hooks").glob("*.py"):
+        (destino / script.name).write_bytes(script.read_bytes())
+    cwd = repo / "app"
+    cwd.mkdir()
+    config = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))
+    hook = config["hooks"]["PreToolUse"][0]["hooks"][0]
+    evento = {"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": str(cwd)}
+    resultado = subprocess.run(hook["command"], shell=True, cwd=cwd, input=json.dumps(evento),
+                               capture_output=True, text=True)
+    assert resultado.returncode == 0, resultado.stderr
+    assert json.loads(resultado.stdout) == {}
