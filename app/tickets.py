@@ -29,6 +29,7 @@ _FORBIDDEN = "forbidden"
 _TICKET_NOT_FOUND = "ticket_not_found"
 _TICKET_CREATION_FAILED = "ticket_creation_failed"
 _TICKET_CLOSED = "ticket_closed"
+_INVALID_LEVEL_TRANSITION = "invalid_level_transition"
 _FIRST_RESPONSE_EXISTS = "first_response_exists"
 _RECEIPT_MESSAGE = "Recibimos tu solicitud."
 _BEARER_CHALLENGE = "Bearer"
@@ -157,6 +158,17 @@ class TicketResponse(BaseModel):
         )
 
 
+class EscalationRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    target_level: int = Field(ge=2, le=3)
+
+
+class EscalationResponse(BaseModel):
+    level: int
+    assignee_id: None
+
+
 class FirstResponseRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -213,17 +225,25 @@ async def _read_ticket_json(request: Request) -> object:
         ) from None
 
 
-async def read_first_response(request: Request, _support_level: SupportLevel) -> FirstResponseRequest:
+async def _read_support_body[T: BaseModel](request: Request, model: type[T]) -> T:
     body = await _read_ticket_json(request)
-    if isinstance(body, dict) and body.keys() - FirstResponseRequest.model_fields.keys():
+    if isinstance(body, dict) and body.keys() - model.model_fields.keys():
         raise RequestValidationError(
             [{"type": "extra_forbidden", "loc": ("body",), "msg": "Unknown fields are not permitted"}]
         )
     try:
-        return FirstResponseRequest.model_validate(body)
+        return model.model_validate(body)
     except ValidationError as error:
         errors = error.errors(include_input=False, include_context=False, include_url=False)
         raise RequestValidationError([{**item, "loc": ("body", *item["loc"])} for item in errors]) from None
+
+
+async def read_first_response(request: Request, _support_level: SupportLevel) -> FirstResponseRequest:
+    return await _read_support_body(request, FirstResponseRequest)
+
+
+async def read_escalation(request: Request, _support_level: SupportLevel) -> EscalationRequest:
+    return await _read_support_body(request, EscalationRequest)
 
 
 def _validate_ticket_creation(
@@ -388,6 +408,46 @@ def _lock_open_ticket(connection: Connection, ticket_id: int, support_level: int
     if ticket.status != "abierto":
         raise HTTPException(status_code=409, detail={"code": _TICKET_CLOSED})
     return ticket
+
+
+@router.post(
+    "/{id}/escalate",
+    responses={
+        404: {"description": "Ticket not found.", "content": _coded_error_content(_TICKET_NOT_FOUND)},
+        409: {
+            "description": "The ticket is closed or the target is not the next level.",
+            "content": _coded_error_content(_TICKET_CLOSED, _INVALID_LEVEL_TRANSITION),
+        },
+        422: {"model": TicketCreationValidationError, "description": "Invalid escalation or ticket ID."},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": EscalationRequest.model_json_schema()}},
+        },
+    },
+)
+def escalate_ticket(
+    support_level: SupportLevel,
+    id: TicketId,
+    payload: Annotated[EscalationRequest, Depends(read_escalation)],
+) -> EscalationResponse:
+    engine = create_engine(get_database_url(), hide_parameters=True)
+    try:
+        with engine.begin() as connection:
+            ticket = _lock_open_ticket(connection, id, support_level)
+            if payload.target_level != ticket.level + 1:
+                raise HTTPException(status_code=409, detail={"code": _INVALID_LEVEL_TRANSITION})
+            escalated = connection.execute(
+                Ticket.__table__.update()
+                .where(Ticket.id == id)
+                .values(level=payload.target_level, assignee_id=None)
+                .returning(Ticket.level, Ticket.assignee_id)
+            ).one()
+    finally:
+        engine.dispose()
+
+    return EscalationResponse(level=escalated.level, assignee_id=escalated.assignee_id)
 
 
 class TicketClosure(BaseModel):
