@@ -35,11 +35,11 @@ Las historias se enlazan a su sección en el README.
   Integrada en la rama de fase de MDA-5 desde `MDA-9-cierre-basico` (`8bfac03`).
   El merge a `main` se sigue en el [PR #36](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/36).
 
-- [ ] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
+- [x] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
   [Historia](../README.md#historias-cargadas-en-jira) → [spec](004-escalamiento-manual/spec.md).
   Entregar escalamiento manual entre niveles antes de automatizarlo por SLA.
 
-- [ ] **005 — MDA-4: SLA por prioridad.**
+- [x] **005 — MDA-4: SLA por prioridad.**
   [Historia](../README.md#historias-cargadas-en-jira) → [spec](005-sla-por-prioridad/spec.md).
   Calcular los vencimientos de primera respuesta y resolución por prioridad y
   determinar su cumplimiento con las fechas que registran las fases 008 y 009.
