@@ -83,5 +83,5 @@ def test_r16_ticket_survives_api_restart(
 
     assert detail.status_code == 200, detail.text
     assert detail.json() == {
-        **expected, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None,
+        **expected, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None,
     }

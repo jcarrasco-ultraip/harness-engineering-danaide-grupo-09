@@ -19,6 +19,7 @@ class CierreTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         subprocess.run(['git', 'init', '-q', '-b', 'MDA-2-prueba', str(self.root)], check=True)
+        (self.root / '.gitignore').write_text('__pycache__/\n.pytest_cache/\n', encoding='utf-8')
         (self.root / 'specs' / '002').mkdir(parents=True)
         self.spec = self.root / 'specs' / '002' / 'spec.md'
         self.spec.write_text('# MDA-2\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
@@ -33,6 +34,9 @@ class CierreTest(unittest.TestCase):
     def verificar(self, test_code, expected, marcar=True):
         if test_code is not None:
             self.escribir_tests('mda_2/test_demo.py', test_code)
+        subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
+        subprocess.run(['git', '-c', 'user.name=Pruebas', '-c', 'user.email=test@example.org',
+                        'commit', '--allow-empty', '-qm', 'Datos de prueba'], cwd=self.root, check=True)
         args = ['--marcar'] if marcar else []
         result = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.root, capture_output=True)
         self.assertEqual(result.returncode == 0, expected, result.stderr.decode(errors='replace'))

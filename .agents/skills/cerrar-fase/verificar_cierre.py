@@ -43,6 +43,14 @@ def correr_suite(root, report):
         subprocess.run([*compose, 'down'], cwd=root, check=True)
 
 
+def verificar_checkout(root):
+    if subprocess.check_output(['git', 'status', '--porcelain'], cwd=root, text=True).strip():
+        raise ValueError('se requiere una copia limpia')
+    branch = subprocess.check_output(['git', 'branch', '--show-current'], cwd=root, text=True).strip()
+    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    return branch, commit
+
+
 def fail(message):
     print(f"NO SE CIERRA: {message}", file=sys.stderr)
     return 1
@@ -68,10 +76,12 @@ def main():
     parser.add_argument('--marcar', action='store_true', help='marcar la fase si pasan todos los controles')
     args = parser.parse_args()
     root = Path.cwd()
-    branch = subprocess.run(['git', 'branch', '--show-current'], cwd=root, text=True,
-                            capture_output=True, check=False)
-    key_match = CLAVE.search(branch.stdout)
-    if branch.returncode or not key_match:
+    try:
+        branch, commit = verificar_checkout(root)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        return fail(f'no se pudo verificar la copia de trabajo ({exc})')
+    key_match = CLAVE.search(branch)
+    if not key_match:
         return fail('la rama actual no identifica una fase MDA-n')
     key = key_match.group().upper()
     backlog = root / BACKLOG
@@ -122,6 +132,11 @@ def main():
             return fail(f'sin test aprobado: {lista(missing)}')
     if not backlog.is_file() or backlog.read_bytes().decode('utf-8') != content:
         return fail('specs/backlog.md cambió durante la verificación')
+    try:
+        if verificar_checkout(root) != (branch, commit):
+            return fail('la rama o el commit cambió durante las pruebas')
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        return fail(f'cambió la copia de trabajo durante las pruebas ({exc})')
     if args.marcar and not tachada:
         backlog.write_text(content[:marca] + 'x' + content[marca + 1:], encoding='utf-8', newline='')
         print(f'{key}: backlog marcado.')

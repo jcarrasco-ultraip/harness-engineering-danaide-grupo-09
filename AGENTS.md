@@ -54,6 +54,9 @@ En Windows, preferí PowerShell 7 (`pwsh`). Si falta, usá comandos simples sin 
 3. Nombrá las pruebas de aceptación `test_r<n>_<comportamiento>`. Escribí el test, verificá el fallo esperado, implementá y volvé a correr el test y la regresión afectada.
 4. Consultá las dependencias en `tasks.md` para elegir la base de la rama de tarea. Enlazá el spec y adjuntá la evidencia en el PR. Seguí la [forma de trabajo](constitution.md#forma-de-trabajo) para el destino, la revisión y el orden de integración.
 
+Para los PRs, usá el fork de `origin` con `gh --repo <fork>`. Si falla el acceso,
+verificá la conexión y la sesión con `gh auth status --hostname github.com`.
+
 ## Qué no se toca
 
 - La constitución y el orden o tamaño de las fases requieren acuerdo del equipo.

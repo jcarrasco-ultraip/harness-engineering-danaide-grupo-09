@@ -53,8 +53,8 @@ def test_r1_support_can_respond_to_a_lower_level_ticket(response_context):
     assert response.status_code == 201
 
 
-def test_r1_first_response_can_be_registered_for_a_migrated_ticket(migrated_legacy_ticket):
-    engine, previous_ticket = migrated_legacy_ticket
+def test_r1_first_response_can_be_registered_for_a_migrated_ticket(legacy_ticket_at_head):
+    engine, previous_ticket = legacy_ticket_at_head
     seed_initial_data(engine, SYNTHETIC_PASSWORDS)
     ticket_id = previous_ticket["id"]
     with TestClient(app) as client:
