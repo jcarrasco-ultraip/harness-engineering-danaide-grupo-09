@@ -8,30 +8,35 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 
-@pytest.mark.parametrize(
-    ("priority", "first_response_minutes", "resolution_hours"),
-    [("Urgente", 15, 4), ("Alta", 60, 8), ("Media", 240, 24), ("Baja", 480, 72)],
-)
-def test_r1_ticket_creation_persists_both_deadlines(
-    auth_context, valid_ticket_payload, priority, first_response_minutes, resolution_hours,
-):
+EXPECTED_DEADLINES = {
+    "Urgente": (timedelta(minutes=15), timedelta(hours=4)),
+    "Alta": (timedelta(hours=1), timedelta(hours=8)),
+    "Media": (timedelta(hours=4), timedelta(hours=24)),
+    "Baja": (timedelta(hours=8), timedelta(hours=72)),
+}
+
+
+def test_r1_ticket_creation_persists_both_deadlines(auth_context, valid_ticket_payload, subtests):
     client, engine = auth_context
     token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    response = client.post(
-        "/tickets",
-        headers={"Authorization": f"Bearer {token}"},
-        json={**valid_ticket_payload, "priority": priority},
-    )
-    assert response.status_code == 201
-    with engine.connect() as connection:
-        row = connection.execute(
-            text("SELECT * FROM tickets WHERE id = :id"), {"id": response.json()["id"]}
-        ).mappings().one()
+    for priority, (first_response, resolution) in EXPECTED_DEADLINES.items():
+        with subtests.test(priority=priority):
+            response = client.post(
+                "/tickets",
+                headers={"Authorization": f"Bearer {token}"},
+                json={**valid_ticket_payload, "priority": priority},
+            )
+            assert response.status_code == 201
+            ticket = response.json()
+            with engine.connect() as connection:
+                row = connection.execute(
+                    text("SELECT * FROM tickets WHERE id = :id"), {"id": ticket["id"]}
+                ).mappings().one()
 
-    created_at = datetime.fromisoformat(response.json()["created_at"])
-    assert row["created_at"] == created_at
-    assert row["first_response_due_at"] == created_at + timedelta(minutes=first_response_minutes)
-    assert row["resolution_due_at"] == created_at + timedelta(hours=resolution_hours)
+            created_at = datetime.fromisoformat(ticket["created_at"])
+            assert row["created_at"] == created_at
+            assert row["first_response_due_at"] == created_at + first_response
+            assert row["resolution_due_at"] == created_at + resolution
 
 
 @pytest.mark.parametrize(
@@ -103,15 +108,9 @@ def test_r2_migration_backfills_existing_deadlines_and_preserves_rows(fresh_data
                     "closed_at": datetime(2026, 12, 25, 22, 10, tzinfo=UTC),
                 },
             ).mappings().all()
-        expected_deadlines = {
-            "Urgente": (timedelta(minutes=15), timedelta(hours=4)),
-            "Alta": (timedelta(hours=1), timedelta(hours=8)),
-            "Media": (timedelta(hours=4), timedelta(hours=24)),
-            "Baja": (timedelta(hours=8), timedelta(hours=72)),
-        }
         expected = []
         for row in original:
-            first_response, resolution = expected_deadlines[row["priority"]]
+            first_response, resolution = EXPECTED_DEADLINES[row["priority"]]
             expected.append({
                 **row,
                 "first_response_due_at": row["created_at"] + first_response,

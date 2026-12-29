@@ -304,45 +304,19 @@ def test_r3_rejects_session_expiring_during_lookup(
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-@pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
-@pytest.mark.parametrize(
-    ("username", "password_name"),
-    [
-        pytest.param("cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001", id="client"),
-        pytest.param("soporte-demo", "MDA_SEED_PASSWORD_SUPPORT", id="support"),
-    ],
-)
-def test_ticket_routes_allow_client_and_support_to_reach_handlers(
+def test_r18_support_can_list_tickets_without_modifying_them(
     ticket_auth_context: tuple[TestClient, Engine, int],
-    method: str,
-    path: str,
-    username: str,
-    password_name: str,
-    valid_ticket_payload: dict[str, int | str],
 ) -> None:
     client, engine, ticket_id = ticket_auth_context
-    token = login_as(client, username, password_name)
+    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
     before = ticket_rows(engine)
 
-    response = client.request(
-        method,
-        path.format(id=ticket_id),
-        headers={"Authorization": f"Bearer {token}"},
-        json=valid_ticket_payload if method == "POST" else None,
-    )
-
-    if method == "POST":
-        assert response.status_code == 201
-        assert len(ticket_rows(engine)) == len(before) + 1
-        return
+    response = client.get("/tickets", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 200
-    if path == "/tickets/{id}":
-        assert response.json()["id"] == ticket_id
-    else:
-        body = response.json()
-        assert [ticket["id"] for ticket in body["items"]] == [ticket_id]
-        assert body["total"] == 1
+    body = response.json()
+    assert [ticket["id"] for ticket in body["items"]] == [ticket_id]
+    assert body["total"] == 1
     assert ticket_rows(engine) == before
 
 

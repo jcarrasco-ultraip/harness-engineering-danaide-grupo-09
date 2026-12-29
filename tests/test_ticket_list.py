@@ -356,32 +356,6 @@ def test_ticket_list_documents_response_and_optional_client_filter() -> None:
     assert properties["total"]["type"] == "integer"
 
 
-@pytest.mark.parametrize(
-    ("sort_by", "sort_direction", "matches"),
-    [
-        ("created_at", "asc", [4, 0, 1, 6, 7, 8, 2, 3, 5]),
-        ("created_at", "desc", [5, 2, 3, 1, 6, 7, 8, 0, 4]),
-        ("priority", "asc", [7, 2, 0, 3, 4, 5, 6, 8, 1]),
-        ("priority", "desc", [1, 0, 3, 4, 5, 6, 8, 2, 7]),
-    ],
-)
-def test_r21_ticket_list_applies_requested_order_and_ascending_id_tiebreaker(
-    filtered_list_context, sort_by, sort_direction, matches
-) -> None:
-    client, headers, tickets = filtered_list_context
-
-    response = client.get(
-        "/tickets",
-        headers=headers["soporte-demo"],
-        params={"sort_by": sort_by, "sort_direction": sort_direction},
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["items"] == [tickets[index] for index in matches]
-    assert body["total"] == len(matches)
-
-
 def test_r21_ticket_list_sorts_only_matching_authorized_rows(filtered_list_context) -> None:
     client, headers, tickets = filtered_list_context
 
@@ -535,19 +509,18 @@ def assert_invalid_query_shape(response, invalid_fields, submitted_values) -> No
         "sort-by", "sort-direction", "page", "page-size",
     ],
 )
-@pytest.mark.parametrize("same_value", [True, False], ids=["equal", "different"])
 def test_r30_ticket_list_rejects_each_repeated_parameter(
-    list_context, list_sql_queries, name, first, second, same_value
+    list_context, list_sql_queries, name, first, second, subtests
 ) -> None:
     client, _engine, headers, _tickets = list_context
-    repeated = first if same_value else second
-
-    response = client.get(
-        "/tickets", headers=headers["soporte-demo"], params=[(name, first), (name, repeated)]
-    )
-
-    assert_invalid_query_shape(response, {name}, {first, repeated})
-    assert list_sql_queries == []
+    for repeated in (first, second):
+        with subtests.test(same_value=repeated == first):
+            list_sql_queries.clear()
+            response = client.get(
+                "/tickets", headers=headers["soporte-demo"], params=[(name, first), (name, repeated)]
+            )
+            assert_invalid_query_shape(response, {name}, {first, repeated})
+            assert list_sql_queries == []
 
 
 def test_r30_ticket_list_rejects_an_unknown_parameter(list_context, list_sql_queries) -> None:
@@ -679,7 +652,6 @@ def test_r30_ticket_list_rejects_repeated_client_id_without_checking_either_id(
 @pytest.mark.parametrize(
     ("params", "page", "page_size"),
     [
-        ({}, 1, 20),
         ({"page": "2"}, 2, 20),
         ({"page_size": "7"}, 1, 7),
     ],

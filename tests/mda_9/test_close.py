@@ -54,30 +54,35 @@ def test_r1_r2_r3_close_records_server_time_and_preserves_ticket(close_context, 
     assert ticket_rows(engine)[0]._mapping == {**before, "status": "cerrado", "closed_at": closed_at}
 
 
-@pytest.mark.parametrize("already_closed", [False, True])
-def test_r4_close_denies_invalid_session_wrong_role_and_lower_level(close_context, already_closed):
-    client, engine, headers, ticket_id = close_context
-    if already_closed:
-        assert client.post(f"/tickets/{ticket_id}/close", headers=headers).status_code == 200
+def test_r4_close_denies_invalid_session_wrong_role_and_lower_level(close_context, valid_ticket_payload, subtests):
+    client, engine, headers, open_id = close_context
+    created = client.post("/tickets", headers=headers, json=valid_ticket_payload)
+    assert created.status_code == 201
+    closed_id = created.json()["id"]
+    assert client.post(f"/tickets/{closed_id}/close", headers=headers).status_code == 200
     customer = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
     operations = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
     with engine.begin() as connection:
-        connection.execute(update(Ticket).where(Ticket.id == ticket_id).values(level=2))
+        connection.execute(update(Ticket).where(Ticket.id.in_([open_id, closed_id])).values(level=2))
     before = ticket_rows(engine)
-    for target in (ticket_id, 2**63 - 1):
-        for credentials, status in (
-            ({}, 401),
-            ({"Authorization": "Bearer invalid-session"}, 401),
-            ({"Authorization": f"Bearer {customer}"}, 403),
-            ({"Authorization": f"Bearer {operations}"}, 403),
-        ):
-            response = client.post(f"/tickets/{target}/close", headers=credentials)
-            assert response.status_code == status
-            assert response.json()["detail"]["code"] == ("authentication_required" if status == 401 else "forbidden")
-    response = client.post(f"/tickets/{ticket_id}/close", headers=headers)
-    assert response.status_code == 403
-    assert response.json() == {"detail": {"code": "forbidden"}}
-    assert ticket_rows(engine) == before
+    for state, target in (("open", open_id), ("closed", closed_id), ("missing", 2**63 - 1)):
+        with subtests.test(state=state):
+            path = f"/tickets/{target}/close"
+            for credentials, status in (
+                ({}, 401),
+                ({"Authorization": "Bearer invalid-session"}, 401),
+                ({"Authorization": f"Bearer {customer}"}, 403),
+                ({"Authorization": f"Bearer {operations}"}, 403),
+            ):
+                response = client.post(path, headers=credentials)
+                assert response.status_code == status
+                code = "authentication_required" if status == 401 else "forbidden"
+                assert response.json()["detail"]["code"] == code
+            if state != "missing":
+                response = client.post(path, headers=headers)
+                assert response.status_code == 403
+                assert response.json() == {"detail": {"code": "forbidden"}}
+            assert ticket_rows(engine) == before
 
 
 def test_r5_close_distinguishes_missing_and_invalid_ids(close_context):

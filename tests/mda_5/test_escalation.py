@@ -18,13 +18,22 @@ _MUTATION_BODIES = {
 
 
 @pytest.fixture
-def escalation_context(auth_context, valid_ticket_payload):
+def support_context(auth_context):
     client, engine = auth_context
     token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    headers = {"Authorization": f"Bearer {token}"}
-    created = client.post("/tickets", headers=headers, json=valid_ticket_payload)
+    return client, engine, {"Authorization": f"Bearer {token}"}
+
+
+def _create_ticket(client, headers, payload):
+    created = client.post("/tickets", headers=headers, json=payload)
     assert created.status_code == 201
-    return client, engine, headers, created.json()["id"]
+    return created.json()["id"]
+
+
+@pytest.fixture
+def escalation_context(support_context, valid_ticket_payload):
+    client, engine, headers = support_context
+    return client, engine, headers, _create_ticket(client, headers, valid_ticket_payload)
 
 
 def _set_support_level(connection, level):
@@ -33,24 +42,30 @@ def _set_support_level(connection, level):
     )
 
 
-@pytest.mark.parametrize(("level", "agent_level"), [(1, 1), (1, 2), (2, 2), (2, 3)])
-def test_r1_r2_escalate_one_level_and_clear_assignment(escalation_context, level, agent_level):
-    client, engine, headers, ticket_id = escalation_context
-    path = f"/tickets/{ticket_id}"
-    if level == 2:
-        reply = client.post(f"{path}/first-response", headers=headers, json={"text": "Revisamos tu caso."})
-        assert reply.status_code == 201
-    with engine.begin() as connection:
-        agent = _set_support_level(connection, agent_level)
-        if level == 2:
-            connection.execute(update(Ticket).where(Ticket.id == ticket_id).values(level=level, assignee_id=agent))
-    before = ticket_rows(engine)[0]._mapping
+@pytest.mark.parametrize("level", [1, 2])
+def test_r1_r2_escalate_one_level_and_clear_assignment(support_context, valid_ticket_payload, level, subtests):
+    client, engine, headers = support_context
+    for agent_level in (level, level + 1):
+        with subtests.test(agent_level=agent_level):
+            ticket_id = _create_ticket(client, headers, valid_ticket_payload)
+            path = f"/tickets/{ticket_id}"
+            if level == 2:
+                reply = client.post(f"{path}/first-response", headers=headers, json={"text": _FIRST_RESPONSE_TEXT})
+                assert reply.status_code == 201
+            with engine.begin() as connection:
+                agent = _set_support_level(connection, agent_level)
+                if level == 2:
+                    connection.execute(
+                        update(Ticket).where(Ticket.id == ticket_id).values(level=2, assignee_id=agent)
+                    )
 
-    response = client.post(f"{path}/escalate", headers=headers, json={"target_level": level + 1})
+            before = {row.id: row._mapping for row in ticket_rows(engine)}
+            response = client.post(f"{path}/escalate", headers=headers, json={"target_level": level + 1})
 
-    assert response.status_code == 200
-    assert response.json() == {"level": level + 1, "assignee_id": None}
-    assert ticket_rows(engine)[0]._mapping == {**before, "level": level + 1, "assignee_id": None}
+            assert response.status_code == 200
+            assert response.json() == {"level": level + 1, "assignee_id": None}
+            expected = {**before, ticket_id: {**before[ticket_id], **response.json()}}
+            assert {row.id: row._mapping for row in ticket_rows(engine)} == expected
 
 
 def test_r3_escalation_denies_invalid_sessions_roles_and_lower_levels(escalation_context):
@@ -143,8 +158,7 @@ def test_r8_escalated_ticket_in_detail_and_filtered_page(escalation_context, val
         agent = _set_support_level(connection, 1)
         connection.execute(update(Ticket).where(Ticket.id == ticket_id).values(assignee_id=agent))
     for priority in ("Alta", "Baja"):
-        created = client.post("/tickets", headers=support, json={**valid_ticket_payload, "priority": priority})
-        assert created.status_code == 201
+        _create_ticket(client, support, {**valid_ticket_payload, "priority": priority})
     path = f"/tickets/{ticket_id}"
     assert client.post(f"{path}/escalate", headers=support, json={"target_level": 2}).status_code == 200
 

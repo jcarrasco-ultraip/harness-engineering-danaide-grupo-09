@@ -114,10 +114,10 @@ def test_r2_r3_r4_r10_migrated_ticket_detail_uses_original_deadlines(
 
 def test_r11_ticket_detail_keeps_sla_private(auth_context, valid_ticket_payload):
     client, _engine = auth_context
-    owner, _support = _detail_headers(client)
+    owner_token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
     other_token = login_as(client, "cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002")
     operations_token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
-    created = client.post("/tickets", headers=owner, json=valid_ticket_payload)
+    created = client.post("/tickets", headers={"Authorization": f"Bearer {owner_token}"}, json=valid_ticket_payload)
     assert created.status_code == 201
     path = f"/tickets/{created.json()['id']}"
 

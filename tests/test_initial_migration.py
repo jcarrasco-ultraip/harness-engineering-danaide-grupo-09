@@ -195,22 +195,6 @@ def test_identity_category_and_session_keys_are_unique(isolated_engine) -> None:
             connection.execute(Session.__table__.insert().values(**session_values))
 
 
-def test_support_identity_requires_support_level(isolated_engine) -> None:
-    with pytest.raises(IntegrityError):
-        with isolated_engine.begin() as connection:
-            connection.execute(
-                Identity.__table__
-                .insert()
-                .values(
-                    username="support-without-level",
-                    password_hash="synthetic-hash",
-                    role="support",
-                    client_id=None,
-                    support_level=None,
-                )
-            )
-
-
 def test_support_identity_requires_a_level(fresh_migrated_engine: Engine) -> None:
     support_identity = Identity.__table__.insert().values(
         role="support", password_hash="synthetic-test-hash"

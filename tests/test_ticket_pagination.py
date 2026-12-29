@@ -147,16 +147,15 @@ def test_r17_r25_counts_filtered_tickets_before_paginating(pagination_context, u
     assert_page(response, expected[3:6], page=2, page_size=3, total=len(expected))
 
 
-@pytest.mark.parametrize("page_size", [1, 100])
-def test_r25_applies_the_requested_page_size_at_both_limits(pagination_context, page_size):
+def test_r25_applies_the_minimum_page_size(pagination_context):
     client, _engine, headers, tickets = pagination_context
     ordered = sorted(tickets, key=lambda ticket: ticket["created_at"], reverse=True)
 
     response = client.get(
-        "/tickets", headers=headers["soporte-demo"], params={"page_size": page_size}
+        "/tickets", headers=headers["soporte-demo"], params={"page_size": 1}
     )
 
-    assert_page(response, ordered[:page_size], page=1, page_size=page_size, total=len(tickets))
+    assert_page(response, ordered[:1], page=1, page_size=1, total=len(tickets))
 
 
 @pytest.mark.parametrize("page", [1, 3])

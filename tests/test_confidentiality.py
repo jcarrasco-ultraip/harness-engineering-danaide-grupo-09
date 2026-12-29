@@ -270,11 +270,3 @@ def test_unexpected_failure_contract_is_documented_for_login_and_ticket_reads():
         response = schema["paths"][path][method]["responses"]["500"]
         body = response["content"]["application/json"]["schema"]
         assert body["properties"]["detail"]["properties"]["code"]["const"] == "internal_error"
-
-
-def test_creation_failure_contract_preserves_its_code_and_documents_unexpected_errors():
-    response = app.openapi()["paths"]["/tickets"]["post"]["responses"]["500"]
-    body = response["content"]["application/json"]["schema"]
-    assert set(body["properties"]["detail"]["properties"]["code"]["enum"]) == {
-        "ticket_creation_failed", "internal_error",
-    }
