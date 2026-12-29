@@ -29,7 +29,7 @@ def response_detail_context(auth_context, valid_ticket_payload):
 def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_response(response_detail_context):
     client, engine, headers, created = response_detail_context
     path = f"/tickets/{created['id']}"
-    pending = {**created, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None}
+    pending = {**created, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None}
     for role in ("owner", "support"):
         response = client.get(path, headers=headers[role])
         assert response.status_code == 200
@@ -71,8 +71,8 @@ def test_r10_detail_keeps_first_response_private_from_other_clients_and_disallow
     assert operations.json() == {"detail": {"code": "forbidden"}}
 
 
-def test_r8_r9_r12_legacy_detail_can_show_first_response_without_an_automatic_receipt(migrated_legacy_ticket):
-    engine, legacy = migrated_legacy_ticket
+def test_r8_r9_r12_legacy_detail_can_show_first_response_without_an_automatic_receipt(legacy_ticket_at_head):
+    engine, legacy = legacy_ticket_at_head
     seed_initial_data(engine, SYNTHETIC_PASSWORDS)
     path = f"/tickets/{legacy['id']}"
     with TestClient(app) as client:
