@@ -2,8 +2,8 @@
 
 Una fase por historia. El orden de la lista indica la prioridad de implementación.
 Se toma la primera casilla sin marcar del tramo activo y se prepara su spec antes
-de implementar. La casilla se marca cuando el merge del PR cierra la fase, según
-la [constitución](../constitution.md).
+de implementar. La casilla se marca en el PR de fase y el cierre se hace efectivo
+al integrarlo en `main`, según la [constitución](../constitution.md).
 
 Las historias se enlazan a su sección en el README.
 
