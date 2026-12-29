@@ -33,10 +33,8 @@ que se describen en este backlog.
   fecha de cierre como fecha de resolución para el SLA.
 
 - [ ] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
-  [Historia](../README.md#historias-cargadas-en-jira).
+  [Historia](../README.md#historias-cargadas-en-jira) → [spec](004-escalamiento-manual/spec.md).
   Entregar escalamiento manual entre niveles antes de automatizarlo por SLA.
-  Antes del spec: definir permisos, condiciones, motivo, efecto sobre la asignación
-  y comportamiento cuando el ticket ya está en nivel 3.
 
 - [ ] **005 — MDA-4: SLA por prioridad.**
   [Historia](../README.md#historias-cargadas-en-jira).
