@@ -1,11 +1,10 @@
-"""Hook beforeReadFile de Cursor: qué archivos no entran al contexto del agente.
+"""Control de rutas: qué archivos no entran al contexto del agente.
 
 Niega la lectura de secretos: .env (salvo .env.example), claves y certificados (.pem, .key, .p12,
 .pfx), la carpeta secrets/ y las credenciales de herramientas (.npmrc, .pypirc, mcp.json). Lo que el
 agente lee viaja al proveedor del modelo: un secreto leído ya salió de la máquina.
 
 Recibe el evento como JSON por stdin ({"file_path": ..., "content": ...}) y responde JSON por stdout.
-Va con failClosed: true en hooks.json. Ante un error propio, niega la lectura.
 """
 import json
 import re
