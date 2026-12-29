@@ -29,24 +29,21 @@ que se describen en este backlog.
   Integrada mediante el [PR #26](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/26)
   el 28 de diciembre de 2026.
 
-- [ ] **009 — MDA-9: Cierre básico para el SLA de resolución.**
+- [x] **009 — MDA-9: Cierre básico para el SLA de resolución.**
   [Historia](../README.md#mda-9--cierre-básico-para-el-sla-de-resolución) → [spec](009-cierre-basico/spec.md).
   Recorte de MDA-3. Permitir que soporte cierre un ticket abierto y registre la
   fecha de cierre como fecha de resolución para el SLA.
+  Integrada en la rama de fase de MDA-5 desde `MDA-9-cierre-basico` (`8bfac03`).
+  El merge a `main` se sigue en el [PR #36](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/36).
 
 - [ ] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
-  [Historia](../README.md#historias-cargadas-en-jira).
+  [Historia](../README.md#historias-cargadas-en-jira) → [spec](004-escalamiento-manual/spec.md).
   Entregar escalamiento manual entre niveles antes de automatizarlo por SLA.
-  Antes del spec: definir permisos, condiciones, motivo, efecto sobre la asignación
-  y comportamiento cuando el ticket ya está en nivel 3.
 
 - [ ] **005 — MDA-4: SLA por prioridad.**
-  [Historia](../README.md#historias-cargadas-en-jira).
+  [Historia](../README.md#historias-cargadas-en-jira) → [spec](005-sla-por-prioridad/spec.md).
   Calcular los vencimientos de primera respuesta y resolución por prioridad y
   determinar su cumplimiento con las fechas que registran las fases 008 y 009.
-  Antes del spec: definir duraciones, horario corrido o hábil, inicio, pausas,
-  criterio de cumplimiento, efecto de los cambios de prioridad y tratamiento de
-  los tickets ya creados.
 
 - [ ] **006 — MDA-6: Marcado y escalamiento automático.**
   [Historia](#mda-6--marcado-y-escalamiento-automático) → [spec](006-sla-vencido/spec.md).
