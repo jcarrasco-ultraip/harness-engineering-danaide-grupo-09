@@ -2,11 +2,9 @@
 
 [Spec aprobado](spec.md) · [Plan](plan.md)
 
-La rama de fase `MDA-5-escalamiento-manual` parte de
-[MDA-9 T03](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/32)
-en `a2992e9`. Incluye T01 y T03 de MDA-9. Las pruebas de T02 de MDA-9
-siguen en una rama independiente. Antes de integrar la fase, contrastar la
-base con la versión integrada de MDA-9.
+La rama de fase `MDA-5-escalamiento-manual` integra `MDA-9-cierre-basico`
+en `8bfac03`, con las tres tareas de MDA-9, las pruebas de concurrencia de T02
+y la verificación de OpenAPI de T03.
 
 ## T01 — Escalar un ticket y consultar el resultado
 

@@ -174,6 +174,7 @@ def test_ticket_detail_documents_the_ticket_and_error_contract() -> None:
     assert len(closed_at_types) == 2
     assert {"type": "string", "format": "date-time"} in closed_at_types
     assert {"type": "null"} in closed_at_types
+
     assert "sla" in detail_schema["required"]
     sla = schemas[detail_fields["sla"]["$ref"].rsplit("/", 1)[-1]]
     assert set(sla["required"]) == set(sla["properties"]) == {"first_response", "resolution"}
