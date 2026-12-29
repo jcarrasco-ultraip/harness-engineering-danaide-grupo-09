@@ -114,6 +114,11 @@ def test_r1_r3_migration_preserves_open_tickets_and_allows_closing(fresh_databas
             FROM (VALUES (NULL), ('En revisión')) AS responses(message)
             RETURNING *
         """)).mappings().all()
+    command.upgrade(config, "0004_ticket_closed_at")
+    with engine.connect() as connection:
+        migrated = connection.execute(text("SELECT * FROM tickets ORDER BY id")).mappings().all()
+    assert migrated == [{**original, "closed_at": None} for original in before]
+
     command.upgrade(config, "head")
     with TestClient(app) as client:
         token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
@@ -121,11 +126,12 @@ def test_r1_r3_migration_preserves_open_tickets_and_allows_closing(fresh_databas
             ticket_id = original["id"]
             statement = select(Ticket.__table__).where(Ticket.id == ticket_id)
             with engine.connect() as connection:
-                migrated = connection.execute(statement).mappings().one()
-            assert migrated == {**original, "closed_at": None}
+                before_close = connection.execute(statement).mappings().one()
+            assert {column: before_close[column] for column in original} == dict(original)
+            assert before_close["closed_at"] is None
             response = client.post(f"/tickets/{ticket_id}/close", headers={"Authorization": f"Bearer {token}"})
             assert response.status_code == 200
             closed_at = datetime.fromisoformat(response.json()["closed_at"])
             with engine.connect() as connection:
                 closed = connection.execute(statement).mappings().one()
-            assert closed == {**original, "status": "cerrado", "closed_at": closed_at}
+            assert closed == {**before_close, "status": "cerrado", "closed_at": closed_at}
