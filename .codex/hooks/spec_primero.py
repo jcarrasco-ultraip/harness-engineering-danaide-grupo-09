@@ -1,7 +1,7 @@
-"""Hook preToolUse de Cursor: primero el spec, después el código.
+"""Hook preToolUse de Codex: primero el spec, después el código.
 
 Frena la edición de código si la rama no es de una fase (MDA-n) o si la fase no tiene su
-specs/*/spec.md. Deja editar siempre specs/, docs/, .cursor/ y los .md: el spec se puede escribir
+specs/*/spec.md. Deja editar siempre specs/, docs/, .codex/ y los .md: el spec se puede escribir
 sin spec.
 
 Recibe el evento como JSON por stdin y responde JSON por stdout. Ante cualquier error inesperado
@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-LIBRES = ("specs/", "docs/", ".cursor/", ".github/")
+LIBRES = ("specs/", "docs/", ".codex/", ".agents/", ".github/")
 CLAVE = re.compile(r"MDA-\d+", re.IGNORECASE)
 
 
@@ -78,7 +78,7 @@ def main():
         responder(
             "deny",
             f"Hook spec_primero: estás en '{rama}'. El código se escribe en la rama de una fase (MDA-n-...).",
-            "No edites código fuera de la rama de una fase. Pedile al equipo que corra /siguiente-fase "
+            "No edites código fuera de la rama de una fase. Pedile al equipo que corra $siguiente-fase "
             "o que cree la rama MDA-n-<slug>.",
         )
 
@@ -94,7 +94,7 @@ def main():
     responder(
         "deny",
         f"Hook spec_primero: la fase {clave} todavía no tiene spec en specs/*/spec.md.",
-        f"No escribas código de {clave} sin su spec. Proponé correr /siguiente-fase para escribirlo primero.",
+        f"No escribas código de {clave} sin su spec. Proponé correr $siguiente-fase para escribirlo primero.",
     )
 
 

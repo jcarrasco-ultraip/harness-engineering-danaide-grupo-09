@@ -208,6 +208,24 @@ def test_login_uses_session_ttl_configured_at_startup(
     assert abs((expires_at - created_at).total_seconds() - 90) <= 5
 
 
+@pytest.mark.parametrize("database_url", [None, "invalid database URL"], ids=["missing", "invalid"])
+@pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
+def test_r3_anonymous_requests_do_not_require_database_configuration(
+    monkeypatch: pytest.MonkeyPatch, database_url: str | None, method: str, path: str,
+) -> None:
+    if database_url is None:
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("DATABASE_URL", database_url)
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.request(method, path.format(id=1))
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": {"code": "authentication_required"}}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
 @pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
 @pytest.mark.parametrize("credential", ["missing", "wrong-scheme", "malformed", "unknown", "expired"])
 def test_r3_ticket_routes_require_active_sessions(
@@ -267,11 +285,11 @@ def test_r3_ticket_session_is_inactive_at_expiration(
     monkeypatch.setattr(auth, "datetime", clock)
 
     clock.now.return_value = expires_at - timedelta(microseconds=1)
-    assert find_active_session_identity(token) == AuthenticatedIdentity(
+    assert find_active_session_identity(engine, token) == AuthenticatedIdentity(
         identity_id=identity_id, role="client", client_id=10001
     )
     clock.now.return_value = expires_at
-    assert find_active_session_identity(token) is None
+    assert find_active_session_identity(engine, token) is None
 
 
 def test_r3_rejects_session_expiring_during_lookup(
@@ -304,45 +322,19 @@ def test_r3_rejects_session_expiring_during_lookup(
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-@pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
-@pytest.mark.parametrize(
-    ("username", "password_name"),
-    [
-        pytest.param("cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001", id="client"),
-        pytest.param("soporte-demo", "MDA_SEED_PASSWORD_SUPPORT", id="support"),
-    ],
-)
-def test_ticket_routes_allow_client_and_support_to_reach_handlers(
+def test_r18_support_can_list_tickets_without_modifying_them(
     ticket_auth_context: tuple[TestClient, Engine, int],
-    method: str,
-    path: str,
-    username: str,
-    password_name: str,
-    valid_ticket_payload: dict[str, int | str],
 ) -> None:
     client, engine, ticket_id = ticket_auth_context
-    token = login_as(client, username, password_name)
+    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
     before = ticket_rows(engine)
 
-    response = client.request(
-        method,
-        path.format(id=ticket_id),
-        headers={"Authorization": f"Bearer {token}"},
-        json=valid_ticket_payload if method == "POST" else None,
-    )
-
-    if method == "POST":
-        assert response.status_code == 201
-        assert len(ticket_rows(engine)) == len(before) + 1
-        return
+    response = client.get("/tickets", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 200
-    if path == "/tickets/{id}":
-        assert response.json()["id"] == ticket_id
-    else:
-        body = response.json()
-        assert [ticket["id"] for ticket in body["items"]] == [ticket_id]
-        assert body["total"] == 1
+    body = response.json()
+    assert [ticket["id"] for ticket in body["items"]] == [ticket_id]
+    assert body["total"] == 1
     assert ticket_rows(engine) == before
 
 
