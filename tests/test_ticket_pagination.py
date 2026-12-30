@@ -47,6 +47,8 @@ def pagination_context(auth_context):
                 "status": "abierto",
                 "assignee_id": None,
                 "level": 1,
+                "first_response_breach_marked": False,
+                "resolution_breach_marked": False,
             })
     return client, engine, headers, tickets
 

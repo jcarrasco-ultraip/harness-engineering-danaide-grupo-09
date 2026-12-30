@@ -159,6 +159,20 @@ class TicketResponse(BaseModel):
         )
 
 
+class TicketReadResponse(TicketResponse):
+    first_response_breach_marked: bool
+    resolution_breach_marked: bool
+
+    @classmethod
+    def from_row(cls, row: Row, *, category: str) -> "TicketReadResponse":
+        ticket = TicketResponse.from_row(row, category=category)
+        return cls(
+            **ticket.model_dump(),
+            first_response_breach_marked=row.first_response_breach_marked,
+            resolution_breach_marked=row.resolution_breach_marked,
+        )
+
+
 class EscalationRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -204,7 +218,7 @@ class TicketSlaResponse(BaseModel):
     resolution: SlaMetricResponse = Field(description="SLA for ticket closure.")
 
 
-class TicketDetailResponse(TicketResponse):
+class TicketDetailResponse(TicketReadResponse):
     receipt_acknowledgment: str | None
     first_response: FirstResponse | None
     closed_at: datetime | None
@@ -216,7 +230,7 @@ TicketPageSize = Annotated[int, Field(ge=1, le=100)]
 
 
 class TicketListResponse(BaseModel):
-    items: list[TicketResponse]
+    items: list[TicketReadResponse]
     page: TicketPage
     page_size: TicketPageSize
     total: int
@@ -561,6 +575,8 @@ _TICKET_WITH_CATEGORY = select(
     Ticket.status,
     Ticket.assignee_id,
     Ticket.level,
+    Ticket.first_response_breach_marked,
+    Ticket.resolution_breach_marked,
 ).join(Category, Category.id == Ticket.category_id)
 
 
@@ -799,7 +815,7 @@ def list_tickets(
             # Out-of-range pages also include offsets larger than PostgreSQL bigint.
             if offset < total:
                 items = [
-                    TicketResponse.from_row(row, category=row.category)
+                    TicketReadResponse.from_row(row, category=row.category)
                     for row in connection.execute(
                         statement.limit(pagination.page_size).offset(offset)
                     )
@@ -847,7 +863,7 @@ def get_ticket(
 
     if row is None:
         raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
-    ticket = TicketResponse.from_row(row, category=row.category)
+    ticket = TicketReadResponse.from_row(row, category=row.category)
     first_response = None
     if row.first_response_at is not None:
         first_response = FirstResponse(

@@ -52,7 +52,12 @@ def test_r9_r10_detail_exposes_sla_for_new_open_and_closed_tickets(auth_context,
 
     listed = client.get("/tickets", headers=owner)
     assert listed.status_code == 200
-    assert listed.json()["items"] == [{**ticket, "status": "cerrado"}]
+    assert listed.json()["items"] == [{
+        **ticket,
+        "status": "cerrado",
+        "first_response_breach_marked": False,
+        "resolution_breach_marked": False,
+    }]
 
 
 def test_r2_r3_r4_r10_migrated_ticket_detail_uses_original_deadlines(

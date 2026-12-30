@@ -41,7 +41,11 @@ def list_context(
             },
         )
         assert created.status_code == 201
-        tickets.append(created.json())
+        tickets.append({
+            **created.json(),
+            "first_response_breach_marked": False,
+            "resolution_breach_marked": False,
+        })
 
     return client, engine, headers, tickets
 
@@ -207,7 +211,11 @@ def filtered_list_context(list_context, valid_ticket_payload):
             },
         )
         assert created.status_code == 201
-        tickets.append(created.json())
+        tickets.append({
+            **created.json(),
+            "first_response_breach_marked": False,
+            "resolution_breach_marked": False,
+        })
 
     with engine.begin() as connection:
         for ticket, day in zip(tickets, [10, 11, 12, 12, 9, 13, 11, 11, 11], strict=True):
@@ -352,7 +360,7 @@ def test_ticket_list_documents_response_and_optional_client_filter() -> None:
     assert "501" not in responses
     response_ref = responses["200"]["content"]["application/json"]["schema"]["$ref"]
     properties = schema["components"]["schemas"][response_ref.rsplit("/", 1)[-1]]["properties"]
-    assert properties["items"]["items"] == {"$ref": "#/components/schemas/TicketResponse"}
+    assert properties["items"]["items"] == {"$ref": "#/components/schemas/TicketReadResponse"}
     assert properties["total"]["type"] == "integer"
 
 

@@ -47,6 +47,8 @@ def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_respon
         "receipt_acknowledgment": "Recibimos tu solicitud.",
         "first_response": None,
         "closed_at": None,
+        "first_response_breach_marked": False,
+        "resolution_breach_marked": False,
         "sla": pending_sla,
     }
     for role in ("owner", "support"):
@@ -69,7 +71,12 @@ def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_respon
 
     listed = client.get("/tickets", headers=headers["owner"])
     assert listed.status_code == 200
-    assert listed.json()["items"] == [{**created, "level": 2}]
+    assert listed.json()["items"] == [{
+        **created,
+        "level": 2,
+        "first_response_breach_marked": False,
+        "resolution_breach_marked": False,
+    }]
 
 
 def test_r10_detail_keeps_first_response_private_from_other_clients_and_disallowed_roles(response_detail_context):
