@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 import pytest
-from auth_helpers import login_as, ticket_rows
+from auth_helpers import session_for, ticket_rows
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -11,15 +11,12 @@ from app.main import app
 
 @pytest.fixture
 def detail_context(
-    auth_context: tuple[TestClient, Engine], valid_ticket_payload: dict[str, int | str]
+    ticket_sessions, valid_ticket_payload: dict[str, int | str]
 ) -> tuple[TestClient, Engine, dict[str, str], dict[str, str], list[dict]]:
-    client, engine = auth_context
-    client_token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    other_token = login_as(client, "cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002")
-    support_token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    client_headers = {"Authorization": f"Bearer {client_token}"}
-    other_headers = {"Authorization": f"Bearer {other_token}"}
-    support_headers = {"Authorization": f"Bearer {support_token}"}
+    client, engine, sessions = ticket_sessions
+    client_headers = sessions["cliente-10001"]
+    other_headers = sessions["cliente-10002"]
+    support_headers = sessions["soporte-demo"]
     tickets = []
     for headers, payload in (
         (client_headers, valid_ticket_payload),
@@ -116,9 +113,8 @@ def test_r14_r15_ticket_detail_hides_foreign_and_missing_tickets(detail_context)
     "invalid_id",
     ["synthetic-invalid-id", "0", "-1", "1.0", "1e1", str(2**63), pytest.param("9" * 5000, id="long")],
 )
-def test_ticket_detail_rejects_invalid_ids_without_querying_tickets(auth_context, invalid_id: str) -> None:
+def test_ticket_detail_rejects_invalid_ids_without_querying_tickets(auth_context, support_headers, invalid_id: str) -> None:
     client, _ = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
     queries = []
 
     def track_ticket_select(_connection, _cursor, statement, *_args):
@@ -127,7 +123,7 @@ def test_ticket_detail_rejects_invalid_ids_without_querying_tickets(auth_context
 
     event.listen(Engine, "before_cursor_execute", track_ticket_select)
     try:
-        response = client.get(f"/tickets/{invalid_id}", headers={"Authorization": f"Bearer {token}"})
+        response = client.get(f"/tickets/{invalid_id}", headers=support_headers)
     finally:
         event.remove(Engine, "before_cursor_execute", track_ticket_select)
 
@@ -141,12 +137,11 @@ def test_ticket_detail_rejects_invalid_ids_without_querying_tickets(auth_context
 
 
 def test_ticket_detail_authenticates_and_authorizes_before_validating_id(auth_context) -> None:
-    client, _ = auth_context
-    token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
+    client, engine = auth_context
     path = "/tickets/synthetic-invalid-id"
 
     anonymous = client.get(path)
-    operations = client.get(path, headers={"Authorization": f"Bearer {token}"})
+    operations = client.get(path, headers=session_for(engine, "operaciones-demo"))
 
     assert anonymous.status_code == 401
     assert anonymous.json() == {"detail": {"code": "authentication_required"}}

@@ -12,6 +12,7 @@ y verificar la regresión de partida.
 | T01 — Persistir marcas y detectar incumplimientos | Fase actualizada | R1, R2, R3, R4 |
 | T02 — Aplicar marcas y escalar | Fase con T01 | R2, R3, R4, R5, R6, R7, R8, R10 |
 | T03 — Ejecutar y recuperar el verificador | Fase con T01 y T02 | R1, R7, R9, R10 |
+| T04 — Verificar cobertura y sensibilidad de las pruebas de aceptación | Fase con T01–T03 | R1–R10 |
 
 ## T01 — Persistir marcas y detectar incumplimientos
 
@@ -43,6 +44,21 @@ antes de implementar por la ausencia de la migración, las columnas o el
 módulo de detección. La validación de T01 en PostgreSQL aislado pasó las 21
 pruebas de `tests/mda_6` y `tests/mda_4/test_deadlines.py` tras el ajuste
 de lint. La regresión completa pasó 402 pruebas y 2 subpruebas.
+
+Tras el merge `daa9774`, se adaptaron las pruebas a las
+[normas de pruebas](../../docs/testing.md). Las tres subpruebas de frontera
+comparten tickets y comparan ambos SLA con MDA-4. Los casos adicionales
+de R1–R3 distinguen el reloj de PostgreSQL con y sin candidatos, las señales
+de cierre, los eventos tardíos, las marcas previas y los tres escenarios
+de migración. En un contenedor descartable, sustituir `>` por `>=` en los
+cortes hizo fallar la igualdad exacta. Borrar la asignación al detectar
+hizo fallar la comparación de la fila completa de R4.
+
+| Ejecución en PostgreSQL aislado | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| `pytest -q tests/mda_6` | 9 | 3 | 4,44 s |
+| `pytest -q -n 1 tests/mda_6 tests/mda_4/test_deadlines.py` | 16 | 7 | 16,02 s |
+| `pytest -q -n 4 --dist=worksteal tests` | 359 | 56 | 73,61 s |
 
 ## T02 — Aplicar marcas y escalar
 
@@ -79,6 +95,30 @@ La prueba de confirmación incierta cerró la conexión del controlador
 después de confirmar y reintentó el mismo identificador desde otro motor.
 La regresión en PostgreSQL aislado pasó 115 pruebas de MDA-4, MDA-5, MDA-6,
 MDA-8 y MDA-9, incluidas las 23 pruebas de T02.
+
+### T02 después de adaptar las pruebas a la [guía](../../docs/testing.md)
+
+Antes del ajuste, T02 pasó 24 pruebas en 14,40 s con `pytest -q -n 1`.
+Las subpruebas ahora comparten el catálogo y usan un
+ticket por variante. Se comparan las filas completas para detectar también
+cambios en otros tickets. Las operaciones de soporte usan `support_headers`.
+
+Los casos adicionales de R2–R5 distinguen plazos pendientes, eventos en el
+límite, cierres sin respuesta y ascensos desde ambos niveles, en uno o dos
+ciclos. R7 separa reversión, confirmación incierta, vencimiento durante el
+bloqueo y dos verificadores simultáneos. R8 conserva ambos órdenes para
+responder, cerrar y escalar. También distingue la respuesta en plazo de la
+tardía y el rechazo por nivel insuficiente del rechazo por destino ya alcanzado.
+
+En un contenedor descartable, ignorar `closed_at` al decidir el ascenso hizo
+fallar la comparación de filas de R6 en `closure-date-only`. Omitir la
+validación del nivel del agente hizo fallar el 403 de R8 en las tres rutas.
+
+| Ejecución en PostgreSQL aislado | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| `pytest -q -n 1 tests/mda_6/test_application.py` | 20 | 9 | 13,77 s |
+| `pytest -q -n 4 --dist=worksteal tests/mda_4 tests/mda_5 tests/mda_6 tests/mda_8 tests/mda_9` | 99 | 27 | 33,66 s |
+| `pytest -q -n 4 --dist=worksteal tests` | 382 | 62 | 80,07 s |
 
 ## T03 — Ejecutar y recuperar el verificador
 
@@ -154,6 +194,56 @@ desasignación. El detalle y el listado devolvieron el mismo estado, nivel
 y asignación. La prueba se repite sobre la rama de fase tras integrar las
 tres tareas.
 
+### T03 después de adaptar las pruebas a la [guía](../../docs/testing.md)
+
+La ejecución inicial en paralelo falló en 4 de 15 pruebas. El límite de
+2 s podía vencer antes del bloqueo de conexión o lectura y los dos casos
+de `COMMIT` agotaban la espera del ciclo. Ahora el proxy señala cuándo
+se alcanza el bloqueo antes de acortar la espera del proceso. Para R7
+corta la conexión antes de enviar `COMMIT` o después de recibir la respuesta
+de PostgreSQL. Otra conexión comprueba la fila antes y después del reintento.
+
+Los casos adicionales de R1 distinguen los reintentos dentro del plazo,
+su agotamiento y el registro de demoras. R9 y R10 cubren el arranque y
+el reinicio con nuevos pendientes, la reconexión, un bloqueo de fila y
+una segunda detección mientras se aplica la primera. El detalle y el
+listado se verifican en subpruebas con `support_headers`.
+
+En una copia descartable, programar el ciclo desde la recepción en vez
+del inicio hizo fallar `next_scan_at` en los tres casos de R1. Confirmar
+el segundo ciclo mientras el primero seguía en curso hizo fallar
+`assert not second.completed.done()` en R10.
+
+| Ejecución de pytest | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| Reloj controlado en `test_worker.py`, sin PostgreSQL | 8 | 0 | 0,33 s |
+| `tests/mda_6/test_worker.py` | 15 | 4 | 29,17 s |
+| `tests/mda_6 tests/test_compose_config.py tests/test_compose_session_ttl.py` | 54 | 6 | 47,51 s |
+| `tests` | 401 | 57 | 96,05 s |
+
+Las tres últimas ejecuciones usaron `pytest -q -n 4 --dist=worksteal`
+con PostgreSQL aislado. T03 completa superó la referencia de 15 s.
+Al revisar `--durations=15`, el arranque y reinicio del proceso real
+tardaron 18,06 s y el caso de bloqueo de fila tardó 12,22 s. Se conservan
+ambos para verificar la persistencia entre procesos y el avance de otros
+tickets durante la espera del bloqueo. La regresión y la suite completa
+quedaron dentro de sus respectivos objetivos.
+
+## T04 — Verificar cobertura y sensibilidad de las pruebas de aceptación
+
+- [x] Cruzar R1–R10 del spec con los casos de `tests/mda_6/`. Reusar los
+  casos existentes, conservar la convención `test_r<n>_<comportamiento>`
+  y completar los comportamientos que carezcan de una comprobación directa.
+- [x] Ejecutar cada caso nuevo o ajustado sobre la fase integrada. Si ya
+  pasa, comprobar que falle por el motivo esperado al introducir una
+  regresión deliberada de la regla en una copia descartable. Registrar el
+  comando y la aserción que falla. Descartar la variante antes del commit.
+  Si la prueba descubre un defecto vigente, documentar su reproducción
+  para corregirlo por separado.
+- [x] Ejecutar los casos focalizados, la regresión afectada y la suite
+  completa con PostgreSQL aislado y datos sintéticos. Adjuntar al PR de T04
+  la trazabilidad R1–R10 y la evidencia de fallo y ejecución exitosa.
+
 ## Evidencia e integración
 
 Una rama y un PR por tarea hacia `MDA-6-sla-vencido`. Escribir primero
@@ -163,12 +253,82 @@ Adjuntar al PR el enlace al spec, dependencias, fallo esperado, resultado
 tras implementar y regresión afectada. Usar un commit `MDA-6 Tnn: <descripción>`
 por tarea.
 
-- [ ] Con T01–T03 integradas, procesar un ticket abierto de nivel 1
+- [x] Con T01–T03 integradas, procesar un ticket abierto de nivel 1
   sin respuesta, con ambos plazos vencidos y sin consultas previas. Comprobar ambas marcas desde otra conexión y el nivel y la
   desasignación en el detalle y listado existentes. Repetir tras reiniciar
   el verificador. Adjuntar la evidencia al PR de fase. La comprobación de
   los filtros corresponde a [MDA-10](../backlog.md#mda-10--consulta-y-filtrado-de-incumplimientos).
 
 Verificar cobertura R1–R10 y los controles del plan. Cada PR requiere CI
-aprobada y revisión de otro integrante. Mantener la casilla del backlog
-abierta hasta el merge de fase.
+aprobada y revisión de otro integrante. Incluir la casilla marcada del backlog en el PR de fase. El cierre se hace
+efectivo al integrar en `main` con CI aprobada y revisión de otro integrante.
+
+
+## Evidencia de T04 sobre la fase integrada
+
+Verificación del 30 de diciembre de 2026 sobre `2f7ab89`, con T01 (#44),
+T02 (#45) y T03 (#46) integradas. Se revisaron las aserciones de los casos
+existentes contra R1–R10. Todos los comportamientos tienen comprobaciones
+directas, por lo que se reutilizaron las pruebas existentes.
+
+El verificador oficial
+`python3 .agents/skills/cerrar-fase/verificar_cierre.py --marcar` aprobó 44 pruebas y 16 subpruebas de MDA-6 y marcó el backlog.
+Reutilizó la CI aprobada del commit indicado para la regresión completa.
+El caso `test_r9_r10_cli_applies_new_breaches_on_startup_and_restart` comprobó
+ambas marcas desde otra conexión antes de consultar por HTTP, y luego el
+nivel 2 y la desasignación en detalle y listado, tanto al arrancar como al
+reiniciar.
+
+### Cobertura y sensibilidad
+
+Cada fila identifica un caso representativo, la regresión deliberada y la
+comprobación que la detectó. Los módulos están bajo `tests/mda_6/`.
+Las variantes se montaron individualmente desde `/tmp/mda6-mutants/Rn/`
+sobre el archivo de producción del contenedor, conservando el checkout.
+Cada ejecución terminó con código 1 y fallo de aserción.
+
+| Criterio | Caso | Regresión deliberada | Comprobación que falla |
+| --- | --- | --- | --- |
+| R1 | `test_worker.py::test_r1_receives_each_breach_within_60_seconds` | `INTERVAL = 70` | Próxima selección a los 20 s. Además cubre recepción por cada SLA a los 31, 47 y 57 s. |
+| R2 | `test_application.py::test_r2_r4_first_breach_alone_preserves_assignment` | Guardar falsa la marca de primera respuesta | Fila persistida igual a la esperada con la marca verdadera. |
+| R3 | `test_application.py::test_r3_pending_or_met_deadlines_leave_tickets_unchanged` | Marcar primera respuesta cuando su resultado es distinto de incumplido | La aplicación devuelve falso y conserva toda la fila. |
+| R4 | `test_application.py::test_r2_r4_first_breach_alone_preserves_assignment` | Aplicar también la rama de resolución al incumplir solo primera respuesta | Igualdad de la fila completa, incluido nivel y asignación. |
+| R5 | `test_application.py::test_r2_r5_both_breaches_escalate_one_level` | Conservar el nivel en vez de incrementarlo | Fila esperada con el nivel siguiente y sin asignación. |
+| R6 | `test_application.py::test_r6_closed_or_top_level_tickets_keep_level_and_assignee` | Permitir el ascenso de cerrados con nivel menor que 3 | Igualdad del estado, nivel y asignación originales. |
+| R7 | `test_application.py::test_r7_retries_the_same_id_after_losing_confirmation` | Quitar la condición que exige marca de resolución ausente | El reintento debe devolver falso tras la confirmación incierta. |
+| R8 | `test_application.py::test_r8_automatic_escalation_revokes_level_one_access` | Conservar el nivel al marcar resolución | La operación del agente de nivel 1 debe responder 403 tras ganar el verificador. |
+| R9 | `test_worker.py::test_r9_first_cycle_recovers_all_pending_breaches_after_backoff` | `RECOVERY_DELAY = 70` | Recepción 6 s después de recuperar acceso. |
+| R10 | `test_application.py::test_r10_commits_detected_marks_and_escalation_in_one_cycle` | Omitir la actualización de las marcas | Otra conexión debe ver ambas marcas, nivel 2 y asignación nula al terminar el ciclo. |
+
+Para repetir cada variante, copiar el archivo original de `app/` a un
+directorio descartable, aplicar solo la sustitución indicada y ejecutar
+el selector de la tabla con el archivo montado. R1 y R9 modifican
+`sla_worker.py`. Las demás filas modifican `sla_breaches.py`.
+
+```sh
+docker compose -p mda6-sensitivity --profile test build test
+docker compose -p mda6-sensitivity --profile test run --rm \
+  -v /tmp/mda6-mutants/Rn/ARCHIVO.py:/app/app/ARCHIVO.py:ro \
+  test pytest -q -n 1 tests/mda_6/MODULO.py::CASO
+```
+
+Los casos adicionales de los mismos módulos verifican migración desde la
+revisión anterior y desde vacío, igualdad exacta del plazo, eventos tardíos,
+marcas permanentes, reversión de confirmación, bloqueo real entre dos
+verificadores y ambos órdenes de las operaciones de soporte. También cubren
+el presupuesto global de detección, cancelación de transporte bloqueado,
+reintento del ciclo original y nueva evaluación cuando vence el segundo SLA.
+
+
+La suite completa sin variantes pasó 394 pruebas y 69 subpruebas en
+17,07 s con `docker compose -p mda6-sensitivity --profile test run --rm test`.
+Las diez variantes fallaron por aserción, y se retiró el entorno con
+`docker compose -p mda6-sensitivity --profile test down`.
+Compose, trazabilidad y evaluación del spec aprobaron, con 100/100 para MDA-6.
+El comando amplio de Ruff detectó 35 errores previos en archivos Python que
+esta corrección documental conserva. Se informa este resultado para la revisión.
+Docker Compose v2.32.4 se utilizó desde una configuración temporal porque el
+host carecía del plugin.
+
+Ruff con las reglas de CI (`--select E,F,W --ignore E501`) aprobó sobre
+`app tests migrations`.
