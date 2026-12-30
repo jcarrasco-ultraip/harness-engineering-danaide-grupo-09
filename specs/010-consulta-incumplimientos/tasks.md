@@ -31,11 +31,11 @@ de fase con ambas tareas integradas.
   `sla` en el detalle y el contrato del alta. Actualizar las comparaciones
   completas de detalle, listado, paginación y reinicio, incluidas las
   expectativas afectadas de MDA-4, MDA-5, MDA-8 y MDA-9.
-- [x] **Evidencia.** Antes de implementar T01, tres pruebas fallaron por
-  la ausencia de las marcas en el detalle o en OpenAPI. Las pruebas de T01
-  cubren R1, R4, R5, R6 y R8. En `adb068c`, la suite completa pasó en
-  PostgreSQL aislado con cuatro procesos (399 pruebas y 79 subpruebas en
-  95,61 s). Ver [PR #55](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/55).
+- [x] **Evidencia.** Tres pruebas fallaron inicialmente por la ausencia de marcas.
+  R1 también detectó marcas omitidas al insertar filas con campos distintos.
+  En PostgreSQL aislado pasaron 5 pruebas y 10 subpruebas en serie (3,49 s)
+  y la regresión de listado, paginación y worker con cuatro procesos
+  (135 pruebas y 22 subpruebas en 58,78 s). [PR #55](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/55).
 
 ## T02 — Filtrar el listado autorizado
 
