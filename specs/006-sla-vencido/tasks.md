@@ -155,6 +155,41 @@ desasignación. El detalle y el listado devolvieron el mismo estado, nivel
 y asignación. La prueba se repite sobre la rama de fase tras integrar las
 tres tareas.
 
+### T03 después de adaptar las pruebas a la [guía](../../docs/testing.md)
+
+La ejecución inicial en paralelo falló en 4 de 15 pruebas. El límite de
+2 s podía vencer antes del bloqueo de conexión o lectura y los dos casos
+de `COMMIT` agotaban la espera del ciclo. Ahora el proxy señala cuándo
+se alcanza el bloqueo antes de acortar la espera del proceso. Para R7
+corta la conexión antes de enviar `COMMIT` o después de recibir la respuesta
+de PostgreSQL. Otra conexión comprueba la fila antes y después del reintento.
+
+Los casos adicionales de R1 distinguen los reintentos dentro del plazo,
+su agotamiento y el registro de demoras. R9 y R10 cubren el arranque y
+el reinicio con nuevos pendientes, la reconexión, un bloqueo de fila y
+una segunda detección mientras se aplica la primera. El detalle y el
+listado se verifican en subpruebas con `support_headers`.
+
+En una copia descartable, programar el ciclo desde la recepción en vez
+del inicio hizo fallar `next_scan_at` en los tres casos de R1. Confirmar
+el segundo ciclo mientras el primero seguía en curso hizo fallar
+`assert not second.completed.done()` en R10.
+
+| Ejecución de pytest | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| Reloj controlado en `test_worker.py`, sin PostgreSQL | 8 | 0 | 0,33 s |
+| `tests/mda_6/test_worker.py` | 15 | 4 | 29,17 s |
+| `tests/mda_6 tests/test_compose_config.py tests/test_compose_session_ttl.py` | 54 | 6 | 47,51 s |
+| `tests` | 401 | 57 | 96,05 s |
+
+Las tres últimas ejecuciones usaron `pytest -q -n 4 --dist=worksteal`
+con PostgreSQL aislado. T03 completa superó la referencia de 15 s.
+Al revisar `--durations=15`, el arranque y reinicio del proceso real
+tardaron 18,06 s y el caso de bloqueo de fila tardó 12,22 s. Se conservan
+ambos para verificar la persistencia entre procesos y el avance de otros
+tickets durante la espera del bloqueo. La regresión y la suite completa
+quedaron dentro de sus respectivos objetivos.
+
 ## T04 — Verificar cobertura y sensibilidad de las pruebas de aceptación
 
 - [ ] Cruzar R1–R10 del spec con los casos de `tests/mda_6/`. Reusar los
