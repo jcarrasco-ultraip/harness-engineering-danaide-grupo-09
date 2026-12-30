@@ -319,7 +319,7 @@ def test_ticket_list_documents_response_and_optional_client_filter() -> None:
     assert "501" not in responses
     response_ref = responses["200"]["content"]["application/json"]["schema"]["$ref"]
     properties = schema["components"]["schemas"][response_ref.rsplit("/", 1)[-1]]["properties"]
-    assert properties["items"]["items"] == {"$ref": "#/components/schemas/TicketResponse"}
+    assert properties["items"]["items"] == {"$ref": "#/components/schemas/TicketReadResponse"}
     assert properties["total"]["type"] == "integer"
 
 

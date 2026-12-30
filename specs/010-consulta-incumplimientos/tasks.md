@@ -16,24 +16,26 @@ de fase con ambas tareas integradas.
 
 ## T01 — Mostrar las marcas
 
-- [ ] **R1.** Probar las cuatro combinaciones de marcas como booleanos en
+- [x] **R1.** Probar las cuatro combinaciones de marcas como booleanos en
   detalle y listado, incluido un ticket cerrado. Verificar que marcas, nivel
   y asignación coincidan con la misma fila confirmada. Para un vencimiento
   pendiente de verificación, comprobar el incumplimiento en `sla` con la
   marca todavía falsa. Comparar la fila completa antes y después de los GET.
-- [ ] **R4, R5, R6 y R8.** Verificar el detalle del titular y la consulta
+- [x] **R4, R5, R6 y R8.** Verificar el detalle del titular y la consulta
   de soporte a tickets de distintos clientes y niveles. Comparar el 404 de
   ticket ajeno con el de ticket inexistente. En detalle y listado, probar
   401 sin sesión o con sesión inválida y 403 de operaciones, sin tickets,
   marcas ni totales en esas denegaciones.
-- [ ] **Contrato y regresión.** Confirmar en OpenAPI que ambas marcas son
+- [x] **Contrato y regresión.** Confirmar en OpenAPI que ambas marcas son
   booleanos obligatorios en las respuestas de detalle y listado. Conservar
   `sla` en el detalle y el contrato del alta. Actualizar las comparaciones
   completas de detalle, listado, paginación y reinicio, incluidas las
   expectativas afectadas de MDA-4, MDA-5, MDA-8 y MDA-9.
-- [ ] **Evidencia.** Registrar el fallo esperado de las pruebas nuevas
-  antes del cambio, el resultado tras implementar y la regresión de los
-  contratos afectados.
+- [x] **Evidencia.** Tres pruebas fallaron inicialmente por la ausencia de marcas.
+  R1 también detectó marcas omitidas al insertar filas con campos distintos.
+  En PostgreSQL aislado pasaron 5 pruebas y 10 subpruebas en serie (3,49 s)
+  y la regresión de listado, paginación y worker con cuatro procesos
+  (135 pruebas y 22 subpruebas en 58,78 s). [PR #55](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/55).
 
 ## T02 — Filtrar el listado autorizado
 
