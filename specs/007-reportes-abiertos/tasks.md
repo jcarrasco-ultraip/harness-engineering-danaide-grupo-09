@@ -32,8 +32,8 @@ PR hacia `MDA-7-reportes-abiertos` con sus dependencias.
 
 ## T02 — Verificar consistencia y solo lectura
 
-La rama de T02 incorpora T01 actualizada en `165bfc9` y la base de
-MDA-10 `6ed667f`. El [PR #61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61)
+La rama de T02 incorpora T01 actualizada en `ebb1749` y la base de
+MDA-10 `3becb31`. El [PR #61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61)
 apunta a `MDA-7-reportes-abiertos` y se integra después del
 [PR #60 de T01](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60).
 

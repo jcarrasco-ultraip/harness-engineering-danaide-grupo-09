@@ -7,7 +7,7 @@
 El [PR de fase #59](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/59)
 apunta a `main`. La rama conserva su origen en `replanning-post-mda-10`
 (`#57`, `e0782fa`). Esa dependencia sigue pendiente de integración.
-La rama de fase incorpora `MDA-10-consulta-incumplimientos` en `6ed667f`,
+La rama de fase incorpora `MDA-10-consulta-incumplimientos` en `3becb31`,
 incluido el `main` vigente en `765cc41`. Esta sincronización actualiza la
 base técnica; las tareas de MDA-10 y el replanning siguen pendientes de
 integración. Las siguientes sincronizaciones respetarán este orden:
