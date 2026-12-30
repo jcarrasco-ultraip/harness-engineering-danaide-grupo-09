@@ -170,6 +170,8 @@ def test_r8_escalated_ticket_in_detail_and_filtered_page(escalation_context, val
             assert ticket["id"] == ticket_id
             assert ticket["level"] == 2
             assert ticket["assignee_id"] is None
+            assert ticket["first_response_breach_marked"] is False
+            assert ticket["resolution_breach_marked"] is False
     foreign = customers["cliente-10002"]
     assert client.get(path, headers=foreign).status_code == 404
     assert client.get("/tickets", headers=foreign).json()["items"] == []

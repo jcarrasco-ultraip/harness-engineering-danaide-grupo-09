@@ -86,6 +86,8 @@ def test_r16_ticket_survives_api_restart(
     created_at = datetime.fromisoformat(expected["created_at"])
     assert detail.json() == {
         **expected, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None,
+        "first_response_breach_marked": False,
+        "resolution_breach_marked": False,
         "sla": {
             "first_response": {
                 "due_at": (created_at + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
