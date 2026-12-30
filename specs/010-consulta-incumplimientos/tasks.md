@@ -31,11 +31,11 @@ de fase con ambas tareas integradas.
   `sla` en el detalle y el contrato del alta. Actualizar las comparaciones
   completas de detalle, listado, paginación y reinicio, incluidas las
   expectativas afectadas de MDA-4, MDA-5, MDA-8 y MDA-9.
-- [x] **Evidencia.** Antes de implementar T01, tres pruebas fallaron por
-  la ausencia de las marcas en el detalle o en OpenAPI. Las pruebas de T01
-  cubren R1, R4, R5, R6 y R8. En `adb068c`, la suite completa pasó en
-  PostgreSQL aislado con cuatro procesos (399 pruebas y 79 subpruebas en
-  95,61 s). Ver [PR #55](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/55).
+- [x] **Evidencia.** Tres pruebas fallaron inicialmente por la ausencia de marcas.
+  R1 también detectó marcas omitidas al insertar filas con campos distintos.
+  En PostgreSQL aislado pasaron 5 pruebas y 10 subpruebas en serie (3,49 s)
+  y la regresión de listado, paginación y worker con cuatro procesos
+  (135 pruebas y 22 subpruebas en 58,78 s). [PR #55](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/55).
 
 ## T02 — Filtrar el listado autorizado
 
@@ -64,11 +64,11 @@ de fase con ambas tareas integradas.
   que el 403 tenga prioridad sobre el 422 y no exponga datos. Repetir
   `client_id` con el propio y el ajeno en ambos órdenes y una marca
   inválida. Exigir un 422 que identifique ambos campos.
-- [x] **Contrato y evidencia.** Verificar en OpenAPI que ambos parámetros
-  sean opcionales y admitan los textos `true` y `false`. En la base, R2 falló
-  con 422 por filtro desconocido. Con T02 pasaron 11 pruebas y 41 subpruebas
-  en 9,97 s. La suite completa pasó en PostgreSQL aislado con cuatro procesos
-  (405 pruebas y 110 subpruebas en 96,69 s). Ver [PR #56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56).
+- [x] **Contrato y evidencia.** OpenAPI documenta filtros opcionales con los textos
+  `true` y `false`. R2 falló en la base con 422 por filtro desconocido.
+  En PostgreSQL aislado pasaron 11 pruebas y 37 subpruebas en serie (5,65 s)
+  y la regresión de listado, paginación y worker con cuatro procesos
+  (135 pruebas y 22 subpruebas en 46,62 s). [PR #56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56).
 
 ## T03 — Verificar el flujo completo con MDA-6
 
@@ -93,11 +93,11 @@ de fase con ambas tareas integradas.
 - [x] **Contrato y documentación.** Comprobar juntos los esquemas de
   respuesta de T01 y los parámetros de T02 en OpenAPI. Documentar en el
   README ejemplos de consulta con las marcas.
-- [x] **Evidencia.** La integración y el contrato de OpenAPI pasaron desde
-  la primera ejecución. La CLI marcó y escaló dos tickets en el primer ciclo
-  y el segundo conservó ambas filas intactas. MDA-10 pasó 16 pruebas y 60
-  subpruebas en 28,82 s. La suite completa pasó en PostgreSQL aislado con cuatro
-  procesos (410 pruebas y 129 subpruebas en 104,22 s). Ver [PR #58](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/58).
+- [x] **Evidencia.** La integración y OpenAPI pasaron desde la primera ejecución.
+  El primer ciclo escaló ambos tickets y el segundo conservó las filas.
+  En serie, T03 pasó en 12,14 s. Con PostgreSQL aislado y cuatro procesos,
+  MDA-10 pasó 16 pruebas y 56 subpruebas en 22,67 s y la suite completa
+  pasó 410 pruebas y 125 subpruebas en 100,83 s. [PR #58](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/58).
 
 ## Evidencia y entrega
 

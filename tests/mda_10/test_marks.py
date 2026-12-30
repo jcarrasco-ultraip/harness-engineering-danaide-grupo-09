@@ -19,18 +19,8 @@ def test_r1_r6_support_reads_confirmed_marks_across_clients_and_levels(
             select(Identity.id).where(Identity.username == "soporte-demo")
         ).scalar_one()
     now = datetime.now(UTC)
-    base = {
-        **valid_ticket_payload,
-        "created_at": now - timedelta(days=1),
-        "level": 1,
-        "assignee_id": None,
-        "status": "abierto",
-        "closed_at": None,
-        "first_response_at": None,
-        "first_response_text": None,
-        "first_response_breach_marked": False,
-        "resolution_breach_marked": False,
-    }
+    base = {**valid_ticket_payload, "created_at": now - timedelta(days=1), "assignee_id": None}
+    # Leave optional marks out of the first row to exercise mixed batch inputs.
     expected = insert_tickets(engine, [
         {**base, "assignee_id": agent_id},
         {**base, "created_at": now - timedelta(hours=2), "first_response_breach_marked": True},
@@ -47,9 +37,9 @@ def test_r1_r6_support_reads_confirmed_marks_across_clients_and_levels(
         },
     ])
     before = ticket_rows(engine)
-    assert {(row.first_response_breach_marked, row.resolution_breach_marked) for row in before} == {
+    assert [(row.first_response_breach_marked, row.resolution_breach_marked) for row in before] == [
         (False, False), (True, False), (False, True), (True, True),
-    }
+    ]
 
     listed = client.get("/tickets", headers=support_headers)
     assert listed.status_code == 200
@@ -85,8 +75,8 @@ def test_r8_owner_can_read_own_ticket_and_foreign_detail_matches_missing(
     client, engine = auth_context
     base = {**valid_ticket_payload, "created_at": datetime.now(UTC) - timedelta(days=1)}
     own, foreign = insert_tickets(engine, [
-        {**base, "first_response_breach_marked": True, "resolution_breach_marked": False},
-        {**base, "client_id": 10002, "first_response_breach_marked": False, "resolution_breach_marked": True},
+        {**base, "first_response_breach_marked": True},
+        {**base, "client_id": 10002, "resolution_breach_marked": True},
     ])
 
     visible = client.get(f"/tickets/{own['id']}", headers=client_headers)
