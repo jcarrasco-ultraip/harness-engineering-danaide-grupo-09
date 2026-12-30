@@ -1,13 +1,11 @@
-"""Hook beforeShellExecution de Cursor: los tres carriles de la clase 2 para la terminal.
+"""Control de comandos: los tres carriles de la clase 2 para la terminal.
 
 - Nunca (deny): push a main, push forzado, saltear los hooks de git (--no-verify), borrados
   recursivos forzados, ejecutar un script bajado de internet y leer archivos .env.
-- Con OK (ask): git push con destino verificable fuera de main. Cursor pide confirmación.
+- Con OK (ask): git push con destino verificable fuera de main. Codex pide confirmación.
 - Solo (allow): el resto.
 
 Recibe el evento como JSON por stdin ({"command": ..., "cwd": ...}) y responde JSON por stdout.
-Va con failClosed: true en hooks.json: si este script se rompe, Cursor frena el comando en lugar de
-dejarlo pasar. Por eso, ante un error propio, responde deny y lo explica.
 """
 import argparse
 from io import StringIO

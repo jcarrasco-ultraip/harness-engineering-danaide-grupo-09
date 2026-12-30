@@ -32,4 +32,4 @@ COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose \
     /usr/local/libexec/docker/cli-plugins/docker-compose
 COPY compose.yaml ./compose.yaml
 COPY tests ./tests
-CMD ["pytest", "-q", "tests"]
+CMD ["pytest", "-q", "-n", "4", "--dist=worksteal", "tests"]
