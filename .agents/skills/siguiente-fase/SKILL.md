@@ -48,6 +48,7 @@ Preparar la fase sin implementar. Al retomar, conservar lo acordado y continuar 
    Enlazar el spec, mostrar las preguntas abiertas y **esperar la aprobación del spec**.
 9. **Plan y tareas.** Con el spec acordado, resumir decisiones técnicas y validación en `plan.md`.
    En `tasks.md` usar la tabla de MDA-8 (`Tarea | Depende de | Entrega y validación | Criterios`).
+   Al crear o actualizar el archivo, seguir la [regla de mantenimiento de `tasks.md`](../../../AGENTS.md#mantenimiento-de-tasksmd).
    Cubrir todos los criterios, sin ciclos. Publicar ambos documentos en la rama de fase.
    Cada Tnn tendrá una rama y un PR hacia la fase.
 10. **Continuación.** Cruzar las tareas con los PRs abiertos e integrados cuya base sea la rama
