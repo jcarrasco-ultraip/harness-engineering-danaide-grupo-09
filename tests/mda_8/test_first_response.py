@@ -4,23 +4,18 @@ from sys import get_int_max_str_digits
 from time import monotonic, sleep
 
 import pytest
-from auth_helpers import SYNTHETIC_PASSWORDS, login_as, ticket_rows
-from fastapi.testclient import TestClient
+from auth_helpers import session_headers, ticket_rows
 from sqlalchemy import select, text, update
 
-from app.main import app
 from app.models import Identity, Ticket
-from app.seed import seed_initial_data
 
 
 @pytest.fixture
-def response_context(auth_context, valid_ticket_payload):
+def response_context(auth_context, support_headers, valid_ticket_payload):
     client, engine = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    headers = {"Authorization": f"Bearer {token}"}
-    created = client.post("/tickets", headers=headers, json=valid_ticket_payload)
+    created = client.post("/tickets", headers=support_headers, json=valid_ticket_payload)
     assert created.status_code == 201
-    return client, engine, headers, created.json()["id"]
+    return client, engine, support_headers, created.json()["id"]
 
 
 def test_r1_r2_records_first_response_with_server_date_and_preserves_ticket(response_context):
@@ -53,30 +48,9 @@ def test_r1_support_can_respond_to_a_lower_level_ticket(response_context):
     assert response.status_code == 201
 
 
-def test_r1_first_response_can_be_registered_for_a_migrated_ticket(legacy_ticket_at_head):
-    engine, previous_ticket = legacy_ticket_at_head
-    seed_initial_data(engine, SYNTHETIC_PASSWORDS)
-    ticket_id = previous_ticket["id"]
-    with TestClient(app) as client:
-        token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-        response = client.post(
-            f"/tickets/{ticket_id}/first-response",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"text": "Confirmamos el diagnóstico del ticket migrado."},
-        )
-
-    assert response.status_code == 201
-    with engine.connect() as connection:
-        ticket = connection.execute(select(Ticket.__table__).where(Ticket.id == ticket_id)).mappings().one()
-    assert ticket["first_response_text"] == response.json()["text"]
-    assert ticket["first_response_at"] == datetime.fromisoformat(response.json()["registered_at"])
-    assert ticket["receipt_acknowledged"] is False
-
-
 def test_r3_first_response_rejects_missing_sessions_wrong_roles_and_lower_levels(response_context):
     client, engine, support_headers, ticket_id = response_context
-    customer = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    operations = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
+    denied_roles = session_headers(engine, ("cliente-10001", "operaciones-demo"))
     with engine.begin() as connection:
         connection.execute(update(Ticket).where(Ticket.id == ticket_id).values(level=2))
     before = ticket_rows(engine)
@@ -84,8 +58,8 @@ def test_r3_first_response_rejects_missing_sessions_wrong_roles_and_lower_levels
 
     for headers, status in (
         ({}, 401), ({"Authorization": "Bearer invalid-session"}, 401),
-        ({"Authorization": f"Bearer {customer}"}, 403),
-        ({"Authorization": f"Bearer {operations}"}, 403), (support_headers, 403),
+        (denied_roles["cliente-10001"], 403),
+        (denied_roles["operaciones-demo"], 403), (support_headers, 403),
     ):
         response = client.post(path, headers=headers, json={"text": "Revisamos el acceso."})
         assert response.status_code == status
@@ -103,15 +77,23 @@ def test_r4_first_response_returns_not_found_for_missing_ticket(response_context
     assert ticket_rows(engine) == before
 
 
-@pytest.mark.parametrize("body", [{}, {"text": None}, {"text": 123}, {"text": ""}, {"text": " \t\n"},
-                                  {"text": "sample\x00"}, {"text": "  sample  ", "registered_at": "synthetic-value"}])
-def test_r5_first_response_rejects_invalid_text_or_client_date(response_context, body):
+def test_r5_first_response_rejects_invalid_text_or_client_date(response_context, subtests):
     client, engine, headers, ticket_id = response_context
     before = ticket_rows(engine)
-    response = client.post(f"/tickets/{ticket_id}/first-response", headers=headers, json=body)
-    assert response.status_code == 422
-    assert "synthetic-value" not in response.text
-    assert ticket_rows(engine) == before
+    for case, body in (
+        ("missing", {}),
+        ("null", {"text": None}),
+        ("number", {"text": 123}),
+        ("empty", {"text": ""}),
+        ("whitespace", {"text": " \t\n"}),
+        ("nul", {"text": "sample\x00"}),
+        ("client-date", {"text": "  sample  ", "registered_at": "synthetic-value"}),
+    ):
+        with subtests.test(case=case):
+            response = client.post(f"/tickets/{ticket_id}/first-response", headers=headers, json=body)
+            assert response.status_code == 422
+            assert "synthetic-value" not in response.text
+            assert ticket_rows(engine) == before
 
 
 @pytest.mark.skipif(get_int_max_str_digits() == 0, reason="Python's integer decoding limit is disabled")

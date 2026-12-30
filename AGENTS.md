@@ -18,6 +18,7 @@ Ubicá la carpeta de la fase en [`specs/backlog.md`](specs/backlog.md).
 | [`app/main.py`](app/main.py), [`app/auth.py`](app/auth.py) | Rutas, validación HTTP, sesiones y permisos | Al tocar la API o el acceso a tickets |
 | [`app/models.py`](app/models.py), [`app/database.py`](app/database.py), [`migrations/`](migrations/) | Modelos SQLAlchemy, conexión y migraciones Alembic | Al cambiar persistencia o esquema |
 | [`app/seed.py`](app/seed.py) | Carga explícita de identidades, clientes y categorías sintéticos | Al preparar datos locales o revisar la carga inicial |
+| [`docs/testing.md`](docs/testing.md) | Normas de cobertura, aislamiento y tiempos de ejecución | Lectura obligatoria antes de escribir, modificar o revisar pruebas |
 | [`tests/`](tests/), [`pytest.ini`](pytest.ini) | Suite pytest y fixtures de PostgreSQL | Antes de escribir o ejecutar una prueba |
 | [`compose.yaml`](compose.yaml), [`Dockerfile`](Dockerfile), `requirements*.txt` | Servicios, imágenes y dependencias fijadas | Al cambiar el entorno de desarrollo o de tests |
 | [`.agents/skills/`](.agents/skills/), [`.codex/`](.codex/), [`docs/mcp-github.md`](docs/mcp-github.md) | Automatización del flujo y acceso a historias por MCP | Al usar el harness de Codex o configurar GitHub Issues |
@@ -51,11 +52,26 @@ En Windows, preferí PowerShell 7 (`pwsh`). Si falta, usá comandos simples sin 
 
 1. Tomá la primera fase pendiente del backlog. Creá una rama `MDA-n-<tema>` desde el `main` del fork y acordá el spec antes de implementar.
 2. Hacé un commit por tarea con el formato `MDA-n Tnn: <descripción del cambio>`.
-3. Nombrá las pruebas de aceptación `test_r<n>_<comportamiento>`. Escribí el test, verificá el fallo esperado, implementá y volvé a correr el test y la regresión afectada.
+3. Seguí las [normas de pruebas](docs/testing.md). Escribí el test, verificá el fallo esperado, implementá y volvé a correr el test y la regresión afectada.
 4. Consultá las dependencias en `tasks.md` para elegir la base de la rama de tarea. Enlazá el spec y adjuntá la evidencia en el PR. Seguí la [forma de trabajo](constitution.md#forma-de-trabajo) para el destino, la revisión y el orden de integración.
 
 Para los PRs, pasá `--repo <fork>` a los comandos `gh pr` y usá el fork de `origin`.
 Si falla el acceso, verificá la conexión y la sesión con `gh auth status --hostname github.com`.
+
+### Mantenimiento de `tasks.md`
+
+Usá `tasks.md` para mostrar el trabajo y el estado actual de la fase.
+
+- Conservá las tareas, dependencias, criterios de aceptación y casillas de cumplimiento.
+- Resumí la evidencia de cada tarea en un único párrafo de hasta 5 líneas.
+  Incluí el fallo esperado cuando corresponda, la validación final y el enlace al PR.
+- Al repetir una validación, reemplazá el resultado anterior por el vigente.
+  Evitá acumular un historial de ejecuciones.
+- Documentá en el PR los detalles de ejecución, fallos intermedios, reintentos,
+  conflictos de merge y justificaciones técnicas.
+- Registrá las decisiones de diseño en `plan.md`.
+
+Mantené el documento conciso en cada actualización.
 
 ## Qué no se toca
 
