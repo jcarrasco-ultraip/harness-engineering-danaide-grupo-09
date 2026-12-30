@@ -79,7 +79,7 @@ la validación de Compose.
 
 ## T03 — Verificar el flujo completo con MDA-6
 
-- [ ] **R1 y R2.** Antes del primer ciclo, comprobar en el detalle ambos
+- [x] **R1 y R2.** Antes del primer ciclo, comprobar en el detalle ambos
   incumplimientos calculados, marcas falsas, nivel 1 y asignación vigente.
   Identificar el ticket en las filas y el total del filtro por ambas marcas
   falsas. Después de las consultas iniciales, insertar en la base un segundo
@@ -89,21 +89,43 @@ la validación de Compose.
   del ciclo, verificar las dos marcas verdaderas, nivel 2 y asignación
   nula en detalle y listado. Comprobar por filas y totales la salida del
   filtro de marcas falsas y la entrada al de marcas verdaderas.
-- [ ] **R1.** Verificar desde otra conexión el mismo resultado en el
+- [x] **R1.** Verificar desde otra conexión el mismo resultado en el
   segundo ticket vencido antes de consultarlo por HTTP. Ejecutar la CLI
   por segunda vez y comprobar que ambos tickets conservan las marcas, el
   nivel 2 y la asignación nula.
-- [ ] **R6 y R7.** Contrastar el detalle, las filas y los totales visibles
+- [x] **R6 y R7.** Contrastar el detalle, las filas y los totales visibles
   para soporte y las filas y totales de cada cliente antes del primer
   ciclo (solo el primer ticket) y después de cada ciclo (ambos). Conservar el aislamiento por cliente al
   pasar del filtro por marcas falsas al de verdaderas.
-- [ ] **Contrato y documentación.** Comprobar juntos los esquemas de
+- [x] **Contrato y documentación.** Comprobar juntos los esquemas de
   respuesta de T01 y los parámetros de T02 en OpenAPI. Documentar en el
   README ejemplos de consulta con las marcas.
-- [ ] **Evidencia.** Registrar el resultado inicial de la prueba sobre
+- [x] **Evidencia.** Registrar el resultado inicial de la prueba sobre
   T01 y T02 integradas. Si ya pasa, conservar ese resultado sin provocar
   un fallo artificial, como en [MDA-9](../009-cierre-basico/tasks.md).
   Adjuntar la comprobación de los dos ciclos y la suite completa.
+
+### Evidencia de T03
+
+- Base local `f3a59f8` con los commits publicados de T01 (`cdecd05`,
+  [#55](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/55))
+  y T02 (`ded3782`,
+  [#56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56)).
+  La primera ejecución de la
+  [prueba de integración](../../tests/mda_10/test_worker_flow.py) y del
+  [contrato conjunto de OpenAPI](../../tests/mda_10/test_marks.py) sobre esa
+  base dio **2 pruebas aprobadas**.
+- La CLI real confirmó dos tickets en el primer ciclo, con dos marcas de
+  primera respuesta y dos de resolución. En el segundo confirmó cero
+  cambios y ambos conservaron el nivel 2 y la asignación nula. PostgreSQL
+  confirmó el estado del segundo ticket antes de su primera consulta HTTP.
+  Soporte vio ambos tickets tras el marcado y cada cliente mantuvo sus
+  filas y totales propios en ambos filtros.
+- Suite completa con PostgreSQL limpio, proyecto Compose `mesa-mda10-t03`
+  y perfil `test`. **463 pruebas y 2 subpruebas aprobadas**.
+- Compose y Ruff con las reglas de CI aprobaron. El comando general de
+  Ruff con la versión local 0.17.8 arrojó los mismos 32 hallazgos que en
+  la base integrada. Ruff sobre `tests/mda_10` aprobó.
 
 ## Evidencia y entrega
 

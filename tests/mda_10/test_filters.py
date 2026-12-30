@@ -5,7 +5,6 @@ from auth_helpers import login_as
 from sqlalchemy import event, select
 from sqlalchemy.engine import Engine
 
-from app.main import app
 from app.models import Category, Session, Ticket
 
 FIRST_RESPONSE_MARK = "first_response_breach_marked"
@@ -289,15 +288,3 @@ def test_r9_repeated_client_id_yields_one_error_with_the_invalid_mark(auth_conte
         )
 
         _assert_validation_errors(response, {"client_id", RESOLUTION_MARK})
-
-
-def test_r3_openapi_documents_optional_literal_mark_parameters():
-    operation = app.openapi()["paths"]["/tickets"]["get"]
-    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
-
-    for field in (FIRST_RESPONSE_MARK, RESOLUTION_MARK):
-        parameter = parameters[field]
-        assert parameter["in"] == "query"
-        assert parameter["required"] is False
-        assert parameter["schema"]["type"] == "string"
-        assert parameter["schema"]["enum"] == ["true", "false"]

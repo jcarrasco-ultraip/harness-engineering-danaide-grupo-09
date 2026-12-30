@@ -172,7 +172,7 @@ def test_r5_operations_read_denies_all_ticket_data(marks_context, detail):
     assert response.json() == {"detail": {"code": "forbidden"}}
 
 
-def test_r1_openapi_requires_boolean_marks_only_in_ticket_reads():
+def test_r1_r3_openapi_documents_read_marks_and_literal_query_filters():
     schema = app.openapi()
     components = schema["components"]["schemas"]
 
@@ -195,3 +195,13 @@ def test_r1_openapi_requires_boolean_marks_only_in_ticket_reads():
     assert "sla" in detail["required"]
     assert set(item["properties"]) == set(creation["properties"]) | set(_MARKS)
     assert set(creation["properties"]).isdisjoint((*_MARKS, "sla"))
+
+    operation = schema["paths"]["/tickets"]["get"]
+    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
+
+    for field in _MARKS:
+        parameter = parameters[field]
+        assert parameter["in"] == "query"
+        assert parameter["required"] is False
+        assert parameter["schema"]["type"] == "string"
+        assert parameter["schema"]["enum"] == ["true", "false"]
