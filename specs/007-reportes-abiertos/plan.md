@@ -55,8 +55,9 @@ este orden.
 4. Ejecutar el agregado después de completar las comprobaciones anteriores.
 
 Documentar en OpenAPI el esquema Bearer, los estados 200, 401, 403 y 422,
-la cabecera de 401 y el arreglo de tres pares. La ruta se publica sin
-parámetros de consulta.
+la cabecera de 401 y el arreglo de tres pares. La respuesta 200 incluye
+`Cache-Control: no-store` para evitar conservar el recuento autenticado.
+La ruta se publica sin parámetros de consulta.
 
 ## Lectura agregada y consistencia (R4–R7)
 

@@ -4,18 +4,40 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import hashlib
 import os
+import re
 import secrets
+from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import create_engine, select
 
 from app.database import get_database_url
+from app.http import coded_error_content
 from app.models import Identity, Session
 
 
 SESSION_TTL_ENV = "MDA_SESSION_TTL_SECONDS"
 DEFAULT_SESSION_TTL_SECONDS = 3600
+FORBIDDEN_CODE = "forbidden"
+_AUTHENTICATION_REQUIRED = "authentication_required"
+_BEARER_CHALLENGE = "Bearer"
+ACCESS_ERROR_RESPONSES = {
+    401: {
+        "description": "An active Bearer session is required.",
+        "headers": {
+            "WWW-Authenticate": {"schema": {"type": "string", "const": _BEARER_CHALLENGE}},
+        },
+        "content": coded_error_content(_AUTHENTICATION_REQUIRED),
+    },
+    403: {
+        "description": "The authenticated identity is forbidden from this operation.",
+        "content": coded_error_content(FORBIDDEN_CODE),
+    },
+}
+_bearer = HTTPBearer(scheme_name="TicketBearer", auto_error=False)
 _password_hasher = PasswordHasher()
 _dummy_password_hash = _password_hasher.hash(secrets.token_urlsafe(32))
 
@@ -103,6 +125,27 @@ def find_active_session_identity(access_token: str) -> AuthenticatedIdentity | N
         client_id=identity.client_id,
         support_level=identity.support_level,
     )
+
+
+def require_active_session(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> AuthenticatedIdentity:
+    identity = None
+    if credentials is not None:
+        token = credentials.credentials.lstrip(" ")
+        if re.fullmatch(r"[A-Za-z0-9_-]+", token):
+            identity = find_active_session_identity(token)
+
+    if identity is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": _AUTHENTICATION_REQUIRED},
+            headers={"WWW-Authenticate": _BEARER_CHALLENGE},
+        )
+    return identity
+
+
+ActiveIdentity = Annotated[AuthenticatedIdentity, Depends(require_active_session)]
 
 
 def session_ttl_seconds() -> int:

@@ -9,13 +9,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import Select, case, create_engine, func, select
 from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError
 
-from app.auth import AuthenticatedIdentity, find_active_session_identity
+from app.auth import ACCESS_ERROR_RESPONSES, FORBIDDEN_CODE, ActiveIdentity, AuthenticatedIdentity
 from app.catalogs import CATEGORY_NAMES, TICKET_PRIORITIES
 from app.database import get_database_url
 from app.http import INTERNAL_ERROR_CODE, coded_error_content as _coded_error_content
@@ -25,15 +24,12 @@ from app.sla import SlaStatus, evaluate_sla
 
 logger = logging.getLogger(__name__)
 
-_AUTHENTICATION_REQUIRED = "authentication_required"
-_FORBIDDEN = "forbidden"
 _TICKET_NOT_FOUND = "ticket_not_found"
 _TICKET_CREATION_FAILED = "ticket_creation_failed"
 _TICKET_CLOSED = "ticket_closed"
 _INVALID_LEVEL_TRANSITION = "invalid_level_transition"
 _FIRST_RESPONSE_EXISTS = "first_response_exists"
 _RECEIPT_MESSAGE = "Recibimos tu solicitud."
-_BEARER_CHALLENGE = "Bearer"
 _MAX_BIGINT = 2**63 - 1
 _DATE_FILTER_PATTERN = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}"
@@ -49,40 +45,13 @@ _SERVER_TICKET_FIELDS = {"id", "created_at", "status", "assignee_id", "level"}
 router = APIRouter(
     prefix="/tickets",
     tags=["tickets"],
-    responses={
-        401: {
-            "description": "An active Bearer session is required.",
-            "headers": {
-                "WWW-Authenticate": {"schema": {"type": "string", "const": _BEARER_CHALLENGE}},
-            },
-            "content": _coded_error_content(_AUTHENTICATION_REQUIRED),
-        },
-        403: {
-            "description": "The authenticated identity is forbidden from this operation.",
-            "content": _coded_error_content(_FORBIDDEN),
-        },
-    },
+    responses=ACCESS_ERROR_RESPONSES,
 )
-ticket_bearer = HTTPBearer(scheme_name="TicketBearer", auto_error=False)
 
 
-def require_ticket_access(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(ticket_bearer)],
-) -> AuthenticatedIdentity:
-    identity = None
-    if credentials is not None:
-        token = credentials.credentials.lstrip(" ")
-        if re.fullmatch(r"[A-Za-z0-9_-]+", token):
-            identity = find_active_session_identity(token)
-
-    if identity is None:
-        raise HTTPException(
-            status_code=401,
-            detail={"code": _AUTHENTICATION_REQUIRED},
-            headers={"WWW-Authenticate": _BEARER_CHALLENGE},
-        )
+def require_ticket_access(identity: ActiveIdentity) -> AuthenticatedIdentity:
     if identity.role not in {"client", "support"}:
-        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+        raise HTTPException(status_code=403, detail={"code": FORBIDDEN_CODE})
     return identity
 
 
@@ -91,7 +60,7 @@ TicketIdentity = Annotated[AuthenticatedIdentity, Depends(require_ticket_access)
 
 def require_support_level(identity: TicketIdentity) -> int:
     if identity.role != "support" or identity.support_level is None:
-        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+        raise HTTPException(status_code=403, detail={"code": FORBIDDEN_CODE})
     return identity.support_level
 
 
@@ -278,7 +247,7 @@ def _validate_ticket_creation(
 
     if payload is not None and not has_unknown_fields:
         if identity.role == "client" and payload.client_id != identity.client_id:
-            raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+            raise HTTPException(status_code=403, detail={"code": FORBIDDEN_CODE})
 
         category_id, reference_errors = _validate_ticket_references(
             connection,
@@ -416,7 +385,7 @@ def _lock_open_ticket(connection: Connection, ticket_id: int, support_level: int
     if ticket is None:
         raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
     if support_level < ticket.level:
-        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+        raise HTTPException(status_code=403, detail={"code": FORBIDDEN_CODE})
     if ticket.status != "abierto":
         raise HTTPException(status_code=409, detail={"code": _TICKET_CLOSED})
     return ticket
@@ -597,7 +566,7 @@ def _query_field_error(field: str, message: str) -> dict[str, object]:
 
 def _require_client_filter_access(identity: AuthenticatedIdentity, client_id: int | None) -> None:
     if identity.role == "client" and client_id is not None and client_id != identity.client_id:
-        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+        raise HTTPException(status_code=403, detail={"code": FORBIDDEN_CODE})
 
 
 def _list_client_reference_error(connection: Connection, client_id: int) -> dict[str, object] | None:
