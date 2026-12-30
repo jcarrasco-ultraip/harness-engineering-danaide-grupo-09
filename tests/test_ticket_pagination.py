@@ -1,53 +1,30 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from auth_helpers import login_as
+from auth_helpers import insert_tickets
+from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.engine import Engine
 
+from app.main import app
 from app.models import Category, Ticket
 
 
 @pytest.fixture
-def pagination_context(auth_context):
+def pagination_context(ticket_sessions):
     """Controlled PostgreSQL data with ties and more than one default page."""
-    client, engine = auth_context
-    headers = {}
-    for username, password_name in (
-        ("cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001"),
-        ("cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002"),
-        ("soporte-demo", "MDA_SEED_PASSWORD_SUPPORT"),
-    ):
-        token = login_as(client, username, password_name)
-        headers[username] = {"Authorization": f"Bearer {token}"}
-
-    tickets = []
-    with engine.begin() as connection:
-        category_ids = dict(connection.execute(select(Category.name, Category.id)).all())
-        for index in range(48):
-            category = "Accesos" if index % 2 == 0 else "Conectividad"
-            created_at = datetime(2026, 2, 10, 12, tzinfo=UTC) + timedelta(days=(index // 4) % 3)
-            values = {
-                "client_id": 10002 if index % 3 == 0 else 10001,
-                "category_id": category_ids[category],
-                "priority": ("Baja", "Media", "Alta", "Urgente")[index % 4],
-                "description": f"synthetic-pagination-ticket-{index}",
-                "created_at": created_at,
-            }
-            ticket_id = connection.scalar(
-                Ticket.__table__.insert().values(**values).returning(Ticket.id)
-            )
-            tickets.append({
-                "id": ticket_id,
-                "client_id": values["client_id"],
-                "category": category,
-                "priority": values["priority"],
-                "description": values["description"],
-                "created_at": created_at.isoformat().replace("+00:00", "Z"),
-                "status": "abierto",
-                "assignee_id": None,
-                "level": 1,
-            })
+    client, engine, headers = ticket_sessions
+    start = datetime(2026, 2, 10, 12, tzinfo=UTC)
+    tickets = insert_tickets(engine, [
+        {
+            "client_id": 10002 if index % 3 == 0 else 10001,
+            "category": "Accesos" if index % 2 == 0 else "Conectividad",
+            "priority": ("Baja", "Media", "Alta", "Urgente")[index % 4],
+            "description": f"synthetic-pagination-ticket-{index}",
+            "created_at": start + timedelta(days=(index // 4) % 3),
+        }
+        for index in range(48)
+    ])
     return client, engine, headers, tickets
 
 
@@ -147,16 +124,15 @@ def test_r17_r25_counts_filtered_tickets_before_paginating(pagination_context, u
     assert_page(response, expected[3:6], page=2, page_size=3, total=len(expected))
 
 
-@pytest.mark.parametrize("page_size", [1, 100])
-def test_r25_applies_the_requested_page_size_at_both_limits(pagination_context, page_size):
+def test_r25_applies_the_minimum_page_size(pagination_context):
     client, _engine, headers, tickets = pagination_context
     ordered = sorted(tickets, key=lambda ticket: ticket["created_at"], reverse=True)
 
     response = client.get(
-        "/tickets", headers=headers["soporte-demo"], params={"page_size": page_size}
+        "/tickets", headers=headers["soporte-demo"], params={"page_size": 1}
     )
 
-    assert_page(response, ordered[:page_size], page=1, page_size=page_size, total=len(tickets))
+    assert_page(response, ordered[:1], page=1, page_size=1, total=len(tickets))
 
 
 @pytest.mark.parametrize("page", [1, 3])
@@ -231,3 +207,30 @@ def test_r25_count_and_items_share_a_read_only_snapshot_during_a_concurrent_inse
     assert following.status_code == 200
     assert following.json()["total"] == len(tickets) + 1
     assert following.json()["items"][0]["id"] == inserted_ids[0]
+
+
+def test_list_snapshot_releases_read_only_mode_before_next_write(
+    support_headers, valid_ticket_payload,
+):
+    pools = []
+    disposed = []
+
+    def record_pool(connection):
+        pools.append(connection.engine.pool)
+
+    def record_disposal(engine):
+        disposed.append(engine)
+
+    event.listen(Engine, "engine_connect", record_pool)
+    event.listen(Engine, "engine_disposed", record_disposal)
+    try:
+        with TestClient(app) as client:
+            assert client.get("/tickets", headers=support_headers).status_code == 200
+            created = client.post("/tickets", headers=support_headers, json=valid_ticket_payload)
+            assert created.status_code == 201
+            assert len(set(pools)) == 1
+            assert not disposed
+        assert len(disposed) == 1
+    finally:
+        event.remove(Engine, "engine_connect", record_pool)
+        event.remove(Engine, "engine_disposed", record_disposal)

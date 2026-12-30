@@ -2,8 +2,8 @@
 
 Una fase por historia. El orden de la lista indica la prioridad de implementación.
 Se toma la primera casilla sin marcar del tramo activo y se prepara su spec antes
-de implementar. La casilla se marca cuando el merge del PR cierra la fase, según
-la [constitución](../constitution.md).
+de implementar. La casilla se marca en el PR de fase y el cierre se hace efectivo
+al integrarlo en `main`, según la [constitución](../constitution.md).
 
 Las historias se enlazan al README, salvo las de la partición de MDA-6,
 que se describen en este backlog.
@@ -36,11 +36,11 @@ que se describen en este backlog.
   Antes del spec: definir qué agentes pueden cerrar el ticket y validar la
   transición de abierto a cerrado.
 
-- [ ] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
+- [x] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
   [Historia](../README.md#historias-cargadas-en-jira) → [spec](004-escalamiento-manual/spec.md).
   Entregar escalamiento manual entre niveles antes de automatizarlo por SLA.
 
-- [ ] **005 — MDA-4: SLA por prioridad.**
+- [x] **005 — MDA-4: SLA por prioridad.**
   [Historia](../README.md#historias-cargadas-en-jira) → [spec](005-sla-por-prioridad/spec.md).
   Calcular los vencimientos de primera respuesta y resolución por prioridad y
   determinar su cumplimiento con las fechas que registran las fases 008 y 009.

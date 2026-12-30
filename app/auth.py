@@ -8,9 +8,8 @@ import secrets
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from sqlalchemy import create_engine, select
+from sqlalchemy import Engine, select
 
-from app.database import get_database_url
 from app.models import Identity, Session
 
 
@@ -43,57 +42,49 @@ def _hash_session_token(access_token: str) -> str:
 
 
 def authenticate_and_create_session(
-    username: str, password: str, *, expires_in: int
+    engine: Engine, username: str, password: str, *, expires_in: int
 ) -> LoginSession:
     """Authenticate a seeded identity and persist a hashed opaque token."""
-    engine = create_engine(get_database_url(), hide_parameters=True)
-    try:
-        with engine.connect() as connection:
-            identity = connection.execute(
-                select(Identity.__table__).where(
-                    Identity.username == username
-                )
-            ).mappings().one_or_none()
-
-        stored_password_hash = (
-            identity["password_hash"] if identity is not None else _dummy_password_hash
-        )
-        try:
-            password_matches = _password_hasher.verify(stored_password_hash, password)
-        except VerificationError:
-            password_matches = False
-
-        if identity is None or not password_matches:
-            raise InvalidCredentials
-
-        access_token = secrets.token_urlsafe(32)
-        expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
-        with engine.begin() as connection:
-            connection.execute(
-                Session.__table__.insert().values(
-                    identity_id=identity["id"],
-                    token_hash=_hash_session_token(access_token),
-                    expires_at=expires_at,
-                )
+    with engine.connect() as connection:
+        identity = connection.execute(
+            select(Identity.__table__).where(
+                Identity.username == username
             )
+        ).mappings().one_or_none()
 
-        return LoginSession(access_token=access_token, expires_in=expires_in)
-    finally:
-        engine.dispose()
-
-
-def find_active_session_identity(access_token: str) -> AuthenticatedIdentity | None:
-    """Resolve identity from an unexpired session without modifying it."""
-    engine = create_engine(get_database_url(), hide_parameters=True)
+    stored_password_hash = (
+        identity["password_hash"] if identity is not None else _dummy_password_hash
+    )
     try:
-        with engine.connect() as connection:
-            identity = connection.execute(
-                select(Identity.id, Identity.role, Identity.client_id, Identity.support_level, Session.expires_at)
-                .join(Session, Session.identity_id == Identity.id)
-                .where(Session.token_hash == _hash_session_token(access_token))
-            ).one_or_none()
-    finally:
-        engine.dispose()
+        password_matches = _password_hasher.verify(stored_password_hash, password)
+    except VerificationError:
+        password_matches = False
+
+    if identity is None or not password_matches:
+        raise InvalidCredentials
+
+    access_token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
+    with engine.begin() as connection:
+        connection.execute(
+            Session.__table__.insert().values(
+                identity_id=identity["id"],
+                token_hash=_hash_session_token(access_token),
+                expires_at=expires_at,
+            )
+        )
+
+    return LoginSession(access_token=access_token, expires_in=expires_in)
+
+
+def find_active_session_identity(engine: Engine, access_token: str) -> AuthenticatedIdentity | None:
+    """Resolve identity from an unexpired session without modifying it."""
+    with engine.connect() as connection:
+        identity = connection.execute(
+            select(Identity.id, Identity.role, Identity.client_id, Identity.support_level, Session.expires_at)
+            .join(Session, Session.identity_id == Identity.id)
+            .where(Session.token_hash == _hash_session_token(access_token))
+        ).one_or_none()
 
     if identity is None or identity.expires_at <= datetime.now(UTC):
         return None
