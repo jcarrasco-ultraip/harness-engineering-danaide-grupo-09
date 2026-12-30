@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 from alembic import command
 from alembic.config import Config
-from auth_helpers import SYNTHETIC_PASSWORDS, login_as, ticket_rows
+from auth_helpers import SYNTHETIC_PASSWORDS, session_headers, ticket_rows
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text, update
 from sqlalchemy.pool import NullPool
@@ -14,7 +14,7 @@ from app.seed import seed_initial_data
 
 def test_r9_r10_detail_exposes_sla_for_new_open_and_closed_tickets(auth_context, valid_ticket_payload):
     client, engine = auth_context
-    owner, support = _detail_headers(client)
+    owner, support = _detail_headers(engine)
     created = client.post("/tickets", headers=owner, json=valid_ticket_payload)
     assert created.status_code == 201
     ticket = created.json()
@@ -98,7 +98,7 @@ def test_r2_r3_r4_r10_migrated_ticket_detail_uses_original_deadlines(
 
         before = ticket_rows(engine)
         with TestClient(app) as client:
-            for headers in _detail_headers(client):
+            for headers in _detail_headers(engine):
                 opened = client.get(f"/tickets/{ticket_ids['abierto']}", headers=headers)
                 closed = client.get(f"/tickets/{ticket_ids['cerrado']}", headers=headers)
                 assert opened.status_code == closed.status_code == 200
@@ -118,15 +118,13 @@ def test_r2_r3_r4_r10_migrated_ticket_detail_uses_original_deadlines(
 
 
 def test_r11_ticket_detail_keeps_sla_private(auth_context, valid_ticket_payload):
-    client, _engine = auth_context
-    owner, _support = _detail_headers(client)
-    other_token = login_as(client, "cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002")
-    operations_token = login_as(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
-    created = client.post("/tickets", headers=owner, json=valid_ticket_payload)
+    client, engine = auth_context
+    sessions = session_headers(engine, ("cliente-10001", "cliente-10002", "operaciones-demo"))
+    created = client.post("/tickets", headers=sessions["cliente-10001"], json=valid_ticket_payload)
     assert created.status_code == 201
     path = f"/tickets/{created.json()['id']}"
 
-    other = {"Authorization": f"Bearer {other_token}"}
+    other = sessions["cliente-10002"]
     foreign = client.get(path, headers=other)
     missing = client.get(f"/tickets/{2**63 - 1}", headers=other)
     assert foreign.status_code == missing.status_code == 404
@@ -138,12 +136,11 @@ def test_r11_ticket_detail_keeps_sla_private(auth_context, valid_ticket_payload)
         assert anonymous.status_code == 401
         assert anonymous.json() == {"detail": {"code": "authentication_required"}}
         assert anonymous.headers["WWW-Authenticate"] == "Bearer"
-    operations = client.get(path, headers={"Authorization": f"Bearer {operations_token}"})
+    operations = client.get(path, headers=sessions["operaciones-demo"])
     assert operations.status_code == 403
     assert operations.json() == {"detail": {"code": "forbidden"}}
 
 
-def _detail_headers(client):
-    owner = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    support = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    return {"Authorization": f"Bearer {owner}"}, {"Authorization": f"Bearer {support}"}
+def _detail_headers(engine):
+    sessions = session_headers(engine, ("cliente-10001", "soporte-demo"))
+    return sessions["cliente-10001"], sessions["soporte-demo"]

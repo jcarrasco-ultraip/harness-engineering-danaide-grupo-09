@@ -38,6 +38,18 @@ de fase con ambas tareas integradas.
   marcas en el detalle o en OpenAPI y pasaron 5. Con el cambio, pasaron los
   8 casos nuevos y 256 de regresión sobre PostgreSQL aislado.
 
+  Al sincronizar con `8d1621e`, el listado con `TicketResponse` devolvió
+  500 en R1/R6. Con `TicketReadResponse` pasaron las 5 pruebas y 10 subpruebas
+  de T01 en 10,34 s. R1/R6 comparten las cuatro combinaciones de marcas y R4
+  cubre las dos rutas con sesión ausente e inválida.
+
+  La suite con cuatro procesos tuvo 4 fallos por tiempo de espera en
+  `tests/mda_6/test_worker.py` (96,68 s). Sin cambiar los límites, pasaron
+  los 4 casos de `retries_the_original_cycle_with_postgresql` y
+  `discards_stalled_transport` con `-n 1` (32,55 s) y las otras 402 pruebas
+  y 63 subpruebas con `-n 4 --dist=worksteal` (94,03 s). Las dos tandas
+  sumaron 126,58 s, por encima del objetivo de 120 s.
+
 ## T02 — Filtrar el listado autorizado
 
 - [ ] **R2.** Probar por identificadores y totales la omisión, `true` y
