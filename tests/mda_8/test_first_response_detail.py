@@ -1,7 +1,9 @@
+from datetime import datetime, timedelta
+
 import pytest
-from auth_helpers import SYNTHETIC_PASSWORDS, login_as
+from auth_helpers import SYNTHETIC_PASSWORDS, session_for, session_headers
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.main import app
 from app.models import Ticket
@@ -11,16 +13,8 @@ from app.seed import seed_initial_data
 @pytest.fixture
 def response_detail_context(auth_context, valid_ticket_payload):
     client, engine = auth_context
-    identities = {
-        "owner": ("cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001"),
-        "other": ("cliente-10002", "MDA_SEED_PASSWORD_CLIENT_10002"),
-        "support": ("soporte-demo", "MDA_SEED_PASSWORD_SUPPORT"),
-        "operations": ("operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS"),
-    }
-    headers = {
-        role: {"Authorization": f"Bearer {login_as(client, username, password)}"}
-        for role, (username, password) in identities.items()
-    }
+    sessions = session_headers(engine, ("cliente-10001", "soporte-demo"))
+    headers = {"owner": sessions["cliente-10001"], "support": sessions["soporte-demo"]}
     created = client.post("/tickets", headers=headers["owner"], json=valid_ticket_payload)
     assert created.status_code == 201
     return client, engine, headers, created.json()
@@ -29,7 +23,24 @@ def response_detail_context(auth_context, valid_ticket_payload):
 def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_response(response_detail_context):
     client, engine, headers, created = response_detail_context
     path = f"/tickets/{created['id']}"
-    pending = {**created, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None}
+    created_at = datetime.fromisoformat(created["created_at"])
+    pending_sla = {
+        "first_response": {
+            "due_at": (created_at + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+            "status": "pendiente",
+        },
+        "resolution": {
+            "due_at": (created_at + timedelta(hours=8)).isoformat().replace("+00:00", "Z"),
+            "status": "pendiente",
+        },
+    }
+    pending = {
+        **created,
+        "receipt_acknowledgment": "Recibimos tu solicitud.",
+        "first_response": None,
+        "closed_at": None,
+        "sla": pending_sla,
+    }
     for role in ("owner", "support"):
         response = client.get(path, headers=headers[role])
         assert response.status_code == 200
@@ -42,10 +53,11 @@ def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_respon
     with engine.begin() as connection:
         connection.execute(update(Ticket).where(Ticket.id == created["id"]).values(level=2))
 
+    answered_sla = {**pending_sla, "first_response": {**pending_sla["first_response"], "status": "cumplido"}}
     for role in ("owner", "support"):
         response = client.get(path, headers=headers[role])
         assert response.status_code == 200
-        assert response.json() == {**pending, "level": 2, "first_response": registered.json()}
+        assert response.json() == {**pending, "level": 2, "first_response": registered.json(), "sla": answered_sla}
 
     listed = client.get("/tickets", headers=headers["owner"])
     assert listed.status_code == 200
@@ -53,31 +65,32 @@ def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_respon
 
 
 def test_r10_detail_keeps_first_response_private_from_other_clients_and_disallowed_roles(response_detail_context):
-    client, _engine, headers, created = response_detail_context
+    client, engine, headers, created = response_detail_context
     path = f"/tickets/{created['id']}"
     registered = client.post(
         f"{path}/first-response", headers=headers["support"], json={"text": "Resultado sintético privado."},
     )
     assert registered.status_code == 201
 
-    foreign = client.get(path, headers=headers["other"])
-    missing = client.get(f"/tickets/{2**63-1}", headers=headers["other"])
+    denied_roles = session_headers(engine, ("cliente-10002", "operaciones-demo"))
+    other_headers = denied_roles["cliente-10002"]
+    foreign = client.get(path, headers=other_headers)
+    missing = client.get(f"/tickets/{2**63-1}", headers=other_headers)
     assert foreign.status_code == missing.status_code == 404
     assert foreign.content == missing.content
     assert foreign.json() == {"detail": {"code": "ticket_not_found"}}
     assert client.get(path).status_code == 401
-    operations = client.get(path, headers=headers["operations"])
+    operations = client.get(path, headers=denied_roles["operaciones-demo"])
     assert operations.status_code == 403
     assert operations.json() == {"detail": {"code": "forbidden"}}
 
 
-def test_r8_r9_r12_legacy_detail_can_show_first_response_without_an_automatic_receipt(migrated_legacy_ticket):
-    engine, legacy = migrated_legacy_ticket
+def test_r1_r8_r9_r12_legacy_ticket_stores_and_shows_first_response_without_receipt(legacy_ticket_at_head):
+    engine, legacy = legacy_ticket_at_head
     seed_initial_data(engine, SYNTHETIC_PASSWORDS)
     path = f"/tickets/{legacy['id']}"
     with TestClient(app) as client:
-        token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-        headers = {"Authorization": f"Bearer {token}"}
+        headers = session_for(engine, "soporte-demo")
         pending = client.get(path, headers=headers)
         assert pending.status_code == 200
         assert pending.json()["receipt_acknowledgment"] is None
@@ -87,4 +100,13 @@ def test_r8_r9_r12_legacy_detail_can_show_first_response_without_an_automatic_re
         assert registered.status_code == 201
         answered = client.get(path, headers=headers)
         assert answered.status_code == 200
-        assert answered.json() == {**pending.json(), "first_response": registered.json()}
+        pending_ticket = pending.json()
+        pending_sla = pending_ticket["sla"]
+        answered_sla = {**pending_sla, "first_response": {**pending_sla["first_response"], "status": "cumplido"}}
+        assert answered.json() == {**pending_ticket, "first_response": registered.json(), "sla": answered_sla}
+
+    with engine.connect() as connection:
+        ticket = connection.execute(select(Ticket.__table__).where(Ticket.id == legacy["id"])).mappings().one()
+    assert ticket["first_response_text"] == registered.json()["text"]
+    assert ticket["first_response_at"] == datetime.fromisoformat(registered.json()["registered_at"])
+    assert ticket["receipt_acknowledged"] is False

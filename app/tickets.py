@@ -11,15 +11,15 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
-from sqlalchemy import Select, case, create_engine, func, select
+from sqlalchemy import Engine, Select, case, func, select
 from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError
 
 from app.auth import AuthenticatedIdentity, find_active_session_identity
 from app.catalogs import CATEGORY_NAMES, TICKET_PRIORITIES
-from app.database import get_database_url
 from app.http import INTERNAL_ERROR_CODE, coded_error_content as _coded_error_content
 from app.models import Category, Client, Ticket
+from app.sla import SlaStatus, evaluate_sla
 
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ _FORBIDDEN = "forbidden"
 _TICKET_NOT_FOUND = "ticket_not_found"
 _TICKET_CREATION_FAILED = "ticket_creation_failed"
 _TICKET_CLOSED = "ticket_closed"
+_INVALID_LEVEL_TRANSITION = "invalid_level_transition"
 _FIRST_RESPONSE_EXISTS = "first_response_exists"
 _RECEIPT_MESSAGE = "Recibimos tu solicitud."
 _BEARER_CHALLENGE = "Bearer"
@@ -65,13 +66,14 @@ ticket_bearer = HTTPBearer(scheme_name="TicketBearer", auto_error=False)
 
 
 def require_ticket_access(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(ticket_bearer)],
 ) -> AuthenticatedIdentity:
     identity = None
     if credentials is not None:
         token = credentials.credentials.lstrip(" ")
         if re.fullmatch(r"[A-Za-z0-9_-]+", token):
-            identity = find_active_session_identity(token)
+            identity = find_active_session_identity(request.state.database.engine(), token)
 
     if identity is None:
         raise HTTPException(
@@ -85,6 +87,14 @@ def require_ticket_access(
 
 
 TicketIdentity = Annotated[AuthenticatedIdentity, Depends(require_ticket_access)]
+
+
+def _request_engine(request: Request, _identity: TicketIdentity) -> Engine:
+    # Require access first, regardless of the order of parameters on the route.
+    return request.state.database.engine()
+
+
+RequestEngine = Annotated[Engine, Depends(_request_engine)]
 
 
 def require_support_level(identity: TicketIdentity) -> int:
@@ -157,6 +167,17 @@ class TicketResponse(BaseModel):
         )
 
 
+class EscalationRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    target_level: int = Field(ge=2, le=3)
+
+
+class EscalationResponse(BaseModel):
+    level: int
+    assignee_id: None
+
+
 class FirstResponseRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -181,9 +202,21 @@ class FirstResponse(BaseModel):
     registered_at: datetime
 
 
+class SlaMetricResponse(BaseModel):
+    due_at: datetime = Field(description="Original deadline in UTC.")
+    status: SlaStatus = Field(description="Compliance status when the ticket was read.")
+
+
+class TicketSlaResponse(BaseModel):
+    first_response: SlaMetricResponse = Field(description="SLA for the first support response.")
+    resolution: SlaMetricResponse = Field(description="SLA for ticket closure.")
+
+
 class TicketDetailResponse(TicketResponse):
     receipt_acknowledgment: str | None
     first_response: FirstResponse | None
+    closed_at: datetime | None
+    sla: TicketSlaResponse
 
 
 TicketPage = Annotated[int, Field(ge=1)]
@@ -212,17 +245,25 @@ async def _read_ticket_json(request: Request) -> object:
         ) from None
 
 
-async def read_first_response(request: Request, _support_level: SupportLevel) -> FirstResponseRequest:
+async def _read_support_body[T: BaseModel](request: Request, model: type[T]) -> T:
     body = await _read_ticket_json(request)
-    if isinstance(body, dict) and body.keys() - FirstResponseRequest.model_fields.keys():
+    if isinstance(body, dict) and body.keys() - model.model_fields.keys():
         raise RequestValidationError(
             [{"type": "extra_forbidden", "loc": ("body",), "msg": "Unknown fields are not permitted"}]
         )
     try:
-        return FirstResponseRequest.model_validate(body)
+        return model.model_validate(body)
     except ValidationError as error:
         errors = error.errors(include_input=False, include_context=False, include_url=False)
         raise RequestValidationError([{**item, "loc": ("body", *item["loc"])} for item in errors]) from None
+
+
+async def read_first_response(request: Request, _support_level: SupportLevel) -> FirstResponseRequest:
+    return await _read_support_body(request, FirstResponseRequest)
+
+
+async def read_escalation(request: Request, _support_level: SupportLevel) -> EscalationRequest:
+    return await _read_support_body(request, EscalationRequest)
 
 
 def _validate_ticket_creation(
@@ -332,10 +373,10 @@ def _validate_ticket_references(
     },
 )
 def create_ticket(
+    engine: RequestEngine,
     identity: TicketIdentity,
     body: Annotated[object, Depends(read_ticket_creation)],
 ) -> TicketResponse:
-    engine = create_engine(get_database_url(), hide_parameters=True)
     try:
         with engine.begin() as connection:
             payload, category_id = _validate_ticket_creation(connection, body, identity)
@@ -357,8 +398,6 @@ def create_ticket(
         # PostgreSQL errors can contain submitted values, even with hidden bind parameters.
         logger.error("Ticket creation transaction failed")
         raise HTTPException(status_code=500, detail={"code": _TICKET_CREATION_FAILED}) from None
-    finally:
-        engine.dispose()
 
 
 def _decimal_digits(value: str, *, label: str) -> str:
@@ -372,6 +411,84 @@ TicketId = Annotated[
     Path(gt=0, le=_MAX_BIGINT, description="Positive ticket ID written with decimal digits."),
     BeforeValidator(partial(_decimal_digits, label="Ticket ID")),
 ]
+
+
+def _lock_open_ticket(connection: Connection, ticket_id: int, support_level: int) -> Row:
+    ticket = connection.execute(
+        select(Ticket.level, Ticket.status, Ticket.first_response_at)
+        .where(Ticket.id == ticket_id)
+        .with_for_update()
+    ).one_or_none()
+    if ticket is None:
+        raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
+    if support_level < ticket.level:
+        raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
+    if ticket.status != "abierto":
+        raise HTTPException(status_code=409, detail={"code": _TICKET_CLOSED})
+    return ticket
+
+
+@router.post(
+    "/{id}/escalate",
+    responses={
+        404: {"description": "Ticket not found.", "content": _coded_error_content(_TICKET_NOT_FOUND)},
+        409: {
+            "description": "The ticket is closed or the target is not the next level.",
+            "content": _coded_error_content(_TICKET_CLOSED, _INVALID_LEVEL_TRANSITION),
+        },
+        422: {"model": TicketCreationValidationError, "description": "Invalid escalation or ticket ID."},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": EscalationRequest.model_json_schema()}},
+        },
+    },
+)
+def escalate_ticket(
+    engine: RequestEngine,
+    support_level: SupportLevel,
+    id: TicketId,
+    payload: Annotated[EscalationRequest, Depends(read_escalation)],
+) -> EscalationResponse:
+    with engine.begin() as connection:
+        ticket = _lock_open_ticket(connection, id, support_level)
+        if payload.target_level != ticket.level + 1:
+            raise HTTPException(status_code=409, detail={"code": _INVALID_LEVEL_TRANSITION})
+        escalated = connection.execute(
+            Ticket.__table__.update()
+            .where(Ticket.id == id)
+            .values(level=payload.target_level, assignee_id=None)
+            .returning(Ticket.level, Ticket.assignee_id)
+        ).one()
+
+    return EscalationResponse(level=escalated.level, assignee_id=escalated.assignee_id)
+
+
+class TicketClosure(BaseModel):
+    status: str
+    closed_at: datetime
+
+
+@router.post(
+    "/{id}/close",
+    responses={
+        404: {"description": "Ticket not found.", "content": _coded_error_content(_TICKET_NOT_FOUND)},
+        409: {"description": "The ticket is already closed.", "content": _coded_error_content(_TICKET_CLOSED)},
+        422: {"model": TicketCreationValidationError, "description": "Invalid ticket ID."},
+    },
+)
+def close_ticket(engine: RequestEngine, support_level: SupportLevel, id: TicketId) -> TicketClosure:
+    with engine.begin() as connection:
+        _lock_open_ticket(connection, id, support_level)
+        closed = connection.execute(
+            Ticket.__table__.update()
+            .where(Ticket.id == id)
+            .values(status="cerrado", closed_at=func.clock_timestamp())
+            .returning(Ticket.status, Ticket.closed_at)
+        ).one()
+
+    return TicketClosure(status=closed.status, closed_at=closed.closed_at.astimezone(UTC))
 
 
 @router.post(
@@ -393,35 +510,22 @@ TicketId = Annotated[
     },
 )
 def register_first_response(
+    engine: RequestEngine,
     support_level: SupportLevel,
     id: TicketId,
     payload: Annotated[FirstResponseRequest, Depends(read_first_response)],
 ) -> FirstResponse:
-    engine = create_engine(get_database_url(), hide_parameters=True)
-    try:
-        with engine.begin() as connection:
-            ticket = connection.execute(
-                select(Ticket.level, Ticket.status, Ticket.first_response_at)
-                .where(Ticket.id == id)
-                .with_for_update()
-            ).one_or_none()
-            if ticket is None:
-                raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
-            if support_level < ticket.level:
-                raise HTTPException(status_code=403, detail={"code": _FORBIDDEN})
-            if ticket.status != "abierto":
-                raise HTTPException(status_code=409, detail={"code": _TICKET_CLOSED})
-            if ticket.first_response_at is not None:
-                raise HTTPException(status_code=409, detail={"code": _FIRST_RESPONSE_EXISTS})
+    with engine.begin() as connection:
+        ticket = _lock_open_ticket(connection, id, support_level)
+        if ticket.first_response_at is not None:
+            raise HTTPException(status_code=409, detail={"code": _FIRST_RESPONSE_EXISTS})
 
-            registered_at = connection.execute(
-                Ticket.__table__.update()
-                .where(Ticket.id == id)
-                .values(first_response_text=payload.text, first_response_at=func.clock_timestamp())
-                .returning(Ticket.first_response_at)
-            ).scalar_one()
-    finally:
-        engine.dispose()
+        registered_at = connection.execute(
+            Ticket.__table__.update()
+            .where(Ticket.id == id)
+            .values(first_response_text=payload.text, first_response_at=func.clock_timestamp())
+            .returning(Ticket.first_response_at)
+        ).scalar_one()
 
     return FirstResponse(text=payload.text, registered_at=registered_at.astimezone(UTC))
 
@@ -499,7 +603,7 @@ def _list_client_reference_error(connection: Connection, client_id: int) -> dict
 
 
 def _check_client_filter_with_invalid_query(
-    identity: AuthenticatedIdentity, value: str
+    engine: Engine, identity: AuthenticatedIdentity, value: str
 ) -> dict[str, object] | None:
     try:
         client_id = _decimal_client_filter_id(value)
@@ -512,15 +616,11 @@ def _check_client_filter_with_invalid_query(
     if identity.role != "support":
         return None
 
-    engine = create_engine(get_database_url(), hide_parameters=True)
-    try:
-        with engine.connect() as connection:
-            return _list_client_reference_error(connection, client_id)
-    finally:
-        engine.dispose()
+    with engine.connect() as connection:
+        return _list_client_reference_error(connection, client_id)
 
 
-def _validate_ticket_list_query_parameters(request: Request, identity: TicketIdentity) -> None:
+def _validate_ticket_list_query_parameters(request: Request, identity: TicketIdentity, engine: RequestEngine) -> None:
     """Check each decoded name before FastAPI reads individual scalar values."""
     occurrences = Counter(name for name, _ in request.query_params.multi_items())
     errors = []
@@ -533,7 +633,7 @@ def _validate_ticket_list_query_parameters(request: Request, identity: TicketIde
     if not errors:
         return
     if occurrences["client_id"] == 1:
-        client_error = _check_client_filter_with_invalid_query(identity, request.query_params["client_id"])
+        client_error = _check_client_filter_with_invalid_query(engine, identity, request.query_params["client_id"])
         if client_error is not None:
             errors.append(client_error)
     raise RequestValidationError(errors)
@@ -623,6 +723,7 @@ def _apply_ticket_filters_and_order(
     },
 )
 def list_tickets(
+    engine: RequestEngine,
     request: Request,
     identity: TicketIdentity,
     client_id: Annotated[
@@ -655,49 +756,41 @@ def list_tickets(
     _require_client_filter_access(identity, client_id)
 
     statement = _scope_ticket_query(_TICKET_WITH_CATEGORY, identity)
-    engine = create_engine(
-        get_database_url(),
-        hide_parameters=True,
-        isolation_level="REPEATABLE READ",
-        execution_options={"postgresql_readonly": True},
-    )
-    try:
-        with engine.begin() as connection:
-            client_error = None
-            if identity.role == "support" and client_id is not None:
-                client_error = _list_client_reference_error(connection, client_id)
-                statement = statement.where(Ticket.client_id == client_id)
-            statement, filter_errors = _apply_ticket_filters_and_order(
-                statement,
-                category=category,
-                priority=priority,
-                created_from=created_from,
-                created_to=created_to,
-                sort_by=sort_by,
-                sort_direction=sort_direction,
-            )
-            pagination, pagination_errors = _parse_ticket_list_pagination(request)
-            errors = [*filter_errors, *pagination_errors]
-            if client_error is not None:
-                errors.insert(0, client_error)
-            if errors:
-                raise RequestValidationError(errors)
-            assert statement is not None and pagination is not None
-            total = connection.execute(
-                select(func.count()).select_from(statement.order_by(None).subquery())
-            ).scalar_one()
-            offset = (pagination.page - 1) * pagination.page_size
-            items = []
-            # Out-of-range pages also include offsets larger than PostgreSQL bigint.
-            if offset < total:
-                items = [
-                    TicketResponse.from_row(row, category=row.category)
-                    for row in connection.execute(
-                        statement.limit(pagination.page_size).offset(offset)
-                    )
-                ]
-    finally:
-        engine.dispose()
+    reader = engine.execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True)
+    with reader.begin() as connection:
+        client_error = None
+        if identity.role == "support" and client_id is not None:
+            client_error = _list_client_reference_error(connection, client_id)
+            statement = statement.where(Ticket.client_id == client_id)
+        statement, filter_errors = _apply_ticket_filters_and_order(
+            statement,
+            category=category,
+            priority=priority,
+            created_from=created_from,
+            created_to=created_to,
+            sort_by=sort_by,
+            sort_direction=sort_direction,
+        )
+        pagination, pagination_errors = _parse_ticket_list_pagination(request)
+        errors = [*filter_errors, *pagination_errors]
+        if client_error is not None:
+            errors.insert(0, client_error)
+        if errors:
+            raise RequestValidationError(errors)
+        assert statement is not None and pagination is not None
+        total = connection.execute(
+            select(func.count()).select_from(statement.order_by(None).subquery())
+        ).scalar_one()
+        offset = (pagination.page - 1) * pagination.page_size
+        items = []
+        # Out-of-range pages also include offsets larger than PostgreSQL bigint.
+        if offset < total:
+            items = [
+                TicketResponse.from_row(row, category=row.category)
+                for row in connection.execute(
+                    statement.limit(pagination.page_size).offset(offset)
+                )
+            ]
 
     return TicketListResponse(
         items=items,
@@ -718,18 +811,21 @@ def list_tickets(
     },
 )
 def get_ticket(
+    engine: RequestEngine,
     identity: TicketIdentity,
     id: TicketId,
 ) -> TicketDetailResponse:
     statement = _TICKET_WITH_CATEGORY.add_columns(
-        Ticket.receipt_acknowledged, Ticket.first_response_text, Ticket.first_response_at,
+        Ticket.receipt_acknowledged,
+        Ticket.first_response_text,
+        Ticket.first_response_at,
+        Ticket.closed_at,
+        Ticket.first_response_due_at,
+        Ticket.resolution_due_at,
+        func.statement_timestamp().label("evaluated_at"),
     ).where(Ticket.id == id)
-    engine = create_engine(get_database_url(), hide_parameters=True)
-    try:
-        with engine.connect() as connection:
-            row = connection.execute(_scope_ticket_query(statement, identity)).one_or_none()
-    finally:
-        engine.dispose()
+    with engine.connect() as connection:
+        row = connection.execute(_scope_ticket_query(statement, identity)).one_or_none()
 
     if row is None:
         raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
@@ -739,8 +835,25 @@ def get_ticket(
         first_response = FirstResponse(
             text=row.first_response_text, registered_at=row.first_response_at.astimezone(UTC),
         )
+    sla = evaluate_sla(
+        first_response_due_at=row.first_response_due_at,
+        resolution_due_at=row.resolution_due_at,
+        first_response_at=row.first_response_at,
+        closed_at=row.closed_at,
+        is_closed=row.status == "cerrado",
+        evaluated_at=row.evaluated_at,
+    )
     return TicketDetailResponse(
         **ticket.model_dump(),
         receipt_acknowledgment=_RECEIPT_MESSAGE if row.receipt_acknowledged else None,
         first_response=first_response,
+        closed_at=row.closed_at.astimezone(UTC) if row.closed_at is not None else None,
+        sla=TicketSlaResponse(
+            first_response=SlaMetricResponse(
+                due_at=row.first_response_due_at.astimezone(UTC), status=sla.first_response,
+            ),
+            resolution=SlaMetricResponse(
+                due_at=row.resolution_due_at.astimezone(UTC), status=sla.resolution,
+            ),
+        ),
     )

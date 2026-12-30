@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    FetchedValue,
     Identity as IdentityGenerator,
     SmallInteger,
     String,
@@ -170,3 +171,10 @@ class Ticket(Base):
     )
     first_response_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     first_response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_response_due_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=FetchedValue(),
+    )
+    resolution_due_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=FetchedValue(),
+    )
