@@ -18,6 +18,9 @@ Si el mismo fallo ya está cubierto, reutilizá el caso o reforzá sus asercione
 - Al corregir un defecto, agregá o reforzá una prueba que lo reproduzca.
   Verificá que falle por el motivo esperado antes de implementar la corrección
   y que después pasen esa prueba y la regresión afectada.
+- En una integración, verificá los efectos observables que exige el criterio.
+  Evitá depender del texto de los logs o de detalles internos de otro componente
+  salvo que formen parte del contrato que estás probando.
 
 ## Selección de casos
 
@@ -40,6 +43,13 @@ para detectar regresiones, aunque superen esa referencia.
 Usá exclusivamente datos sintéticos y PostgreSQL de pruebas. Consultá primero
 las [fixtures compartidas](../tests/conftest.py) y los
 [helpers de autenticación y tickets](../tests/auth_helpers.py).
+Si varias pruebas necesitan la misma instrumentación (por ejemplo, capturar
+consultas SQL), compartila en una fixture que la retire al finalizar.
+
+Al insertar en bloque, comprobá que se respeten los campos opcionales de
+cada fila. Si SQLAlchemy toma las columnas de la primera fila, normalizá las
+claves o agrupá filas compatibles sin alterar el orden ni los valores por
+defecto. Al probar el helper, contrastá lo esperado con lo guardado en la base.
 
 | Necesidad | Preparación recomendada |
 | --- | --- |
@@ -66,8 +76,14 @@ sincronizá las operaciones con condiciones observables y esperas acotadas.
 | Suite completa de la aplicación | ≤ 120 s |
 | Validación de la fase al cierre con CI aprobada | ≤ 60 s |
 
-Compará el tiempo total que informa pytest en entornos equivalentes. Medí
-aparte la construcción de imágenes y el arranque de Docker. En paralelo,
+Para una selección chica, empezá en serie con `pytest -q <ruta>` sobre la
+base de pruebas vacía. Incluso `-n 1` agrega el arranque de un proceso de
+xdist y su base aislada. Usá paralelismo si la prueba lo requiere o si
+mediste una mejora. Conservá los cuatro procesos para la suite completa.
+
+Compará el tiempo total que informa pytest con la misma selección de pruebas,
+cantidad de procesos y entorno. Medí aparte la construcción de imágenes
+y el arranque de Docker. En paralelo,
 sumar las duraciones individuales sobreestima el tiempo transcurrido.
 
 Los objetivos son **umbrales de revisión**. Si se superan, revisá los casos y
@@ -90,4 +106,4 @@ El cierre se hace efectivo al integrar el PR en `main`.
 - [ ] Cada criterio afectado tiene una prueba trazable con aserciones suficientes.
 - [ ] Cada caso aporta cobertura distinta y las variantes adicionales están justificadas.
 - [ ] Las pruebas usan datos mínimos y mantienen el aislamiento en paralelo.
-- [ ] La evidencia indica qué se ejecutó, el resultado, la duración y las excepciones a los objetivos.
+- [ ] La evidencia corresponde al código vigente e indica qué se ejecutó, con cuántos procesos, el resultado, la duración y las excepciones a los objetivos.
