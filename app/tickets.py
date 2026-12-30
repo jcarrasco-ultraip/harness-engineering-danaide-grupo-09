@@ -65,22 +65,15 @@ router = APIRouter(
 ticket_bearer = HTTPBearer(scheme_name="TicketBearer", auto_error=False)
 
 
-def _request_engine(request: Request) -> Engine:
-    return request.state.database.engine()
-
-
-RequestEngine = Annotated[Engine, Depends(_request_engine)]
-
-
 def require_ticket_access(
-    engine: RequestEngine,
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(ticket_bearer)],
 ) -> AuthenticatedIdentity:
     identity = None
     if credentials is not None:
         token = credentials.credentials.lstrip(" ")
         if re.fullmatch(r"[A-Za-z0-9_-]+", token):
-            identity = find_active_session_identity(engine, token)
+            identity = find_active_session_identity(request.state.database.engine(), token)
 
     if identity is None:
         raise HTTPException(
@@ -94,6 +87,14 @@ def require_ticket_access(
 
 
 TicketIdentity = Annotated[AuthenticatedIdentity, Depends(require_ticket_access)]
+
+
+def _request_engine(request: Request, _identity: TicketIdentity) -> Engine:
+    # Require access first, regardless of the order of parameters on the route.
+    return request.state.database.engine()
+
+
+RequestEngine = Annotated[Engine, Depends(_request_engine)]
 
 
 def require_support_level(identity: TicketIdentity) -> int:

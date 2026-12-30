@@ -208,6 +208,24 @@ def test_login_uses_session_ttl_configured_at_startup(
     assert abs((expires_at - created_at).total_seconds() - 90) <= 5
 
 
+@pytest.mark.parametrize("database_url", [None, "invalid database URL"], ids=["missing", "invalid"])
+@pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
+def test_r3_anonymous_requests_do_not_require_database_configuration(
+    monkeypatch: pytest.MonkeyPatch, database_url: str | None, method: str, path: str,
+) -> None:
+    if database_url is None:
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("DATABASE_URL", database_url)
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.request(method, path.format(id=1))
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": {"code": "authentication_required"}}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
 @pytest.mark.parametrize(("method", "path"), TICKET_ROUTES)
 @pytest.mark.parametrize("credential", ["missing", "wrong-scheme", "malformed", "unknown", "expired"])
 def test_r3_ticket_routes_require_active_sessions(
