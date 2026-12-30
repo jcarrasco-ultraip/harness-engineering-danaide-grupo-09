@@ -12,6 +12,7 @@ y verificar la regresión de partida.
 | T01 — Persistir marcas y detectar incumplimientos | Fase actualizada | R1, R2, R3, R4 |
 | T02 — Aplicar marcas y escalar | Fase con T01 | R2, R3, R4, R5, R6, R7, R8, R10 |
 | T03 — Ejecutar y recuperar el verificador | Fase con T01 y T02 | R1, R7, R9, R10 |
+| T04 — Verificar cobertura y sensibilidad de las pruebas de aceptación | Fase con T01–T03 | R1–R10 |
 
 ## T01 — Persistir marcas y detectar incumplimientos
 
@@ -153,6 +154,21 @@ conexión confirmó las dos marcas, el estado abierto, el nivel 2 y la
 desasignación. El detalle y el listado devolvieron el mismo estado, nivel
 y asignación. La prueba se repite sobre la rama de fase tras integrar las
 tres tareas.
+
+## T04 — Verificar cobertura y sensibilidad de las pruebas de aceptación
+
+- [ ] Cruzar R1–R10 del spec con los casos de `tests/mda_6/`. Reusar los
+  casos existentes, conservar la convención `test_r<n>_<comportamiento>`
+  y completar los comportamientos que carezcan de una comprobación directa.
+- [ ] Ejecutar cada caso nuevo o ajustado sobre la fase integrada. Si ya
+  pasa, comprobar que falle por el motivo esperado al introducir una
+  regresión deliberada de la regla en una copia descartable. Registrar el
+  comando y la aserción que falla. Descartar la variante antes del commit.
+  Si la prueba descubre un defecto vigente, documentar su reproducción
+  para corregirlo por separado.
+- [ ] Ejecutar los casos focalizados, la regresión afectada y la suite
+  completa con PostgreSQL aislado y datos sintéticos. Adjuntar al PR de T04
+  la trazabilidad R1–R10 y la evidencia de fallo y ejecución exitosa.
 
 ## Evidencia e integración
 
