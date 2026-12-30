@@ -41,10 +41,10 @@ def test_r5_r6_clasifica_eventos_en_el_limite(offset, expected):
         pytest.param(MICROSECOND, "incumplido", id="after"),
     ],
 )
-def test_r7_r8_clasifica_la_espera_en_el_limite(offset, expected):
-    for due_at, metric in (
-        (FIRST_RESPONSE_DUE_AT, "first_response"),
-        (RESOLUTION_DUE_AT, "resolution"),
+def test_r4_r7_r8_clasifica_ambos_sla_sin_eventos_en_cada_limite(offset, expected):
+    for due_at, first_response, resolution in (
+        (FIRST_RESPONSE_DUE_AT, expected, "pendiente"),
+        (RESOLUTION_DUE_AT, "incumplido", expected),
     ):
         result = evaluate_sla(
             first_response_due_at=FIRST_RESPONSE_DUE_AT,
@@ -55,7 +55,8 @@ def test_r7_r8_clasifica_la_espera_en_el_limite(offset, expected):
             evaluated_at=due_at + offset,
         )
 
-        assert getattr(result, metric) == expected
+        assert result.first_response == first_response
+        assert result.resolution == resolution
 
 
 @pytest.mark.parametrize(
@@ -90,20 +91,6 @@ def test_r4_evalua_cada_evento_en_forma_independiente(
 
         assert result.first_response == first_response_status
         assert result.resolution == resolution_status
-
-
-def test_r4_ticket_abierto_con_respuesta_incumplida_y_resolucion_pendiente():
-    result = evaluate_sla(
-        first_response_due_at=FIRST_RESPONSE_DUE_AT,
-        resolution_due_at=RESOLUTION_DUE_AT,
-        first_response_at=None,
-        closed_at=None,
-        is_closed=False,
-        evaluated_at=FIRST_RESPONSE_DUE_AT + MICROSECOND,
-    )
-
-    assert result.first_response == "incumplido"
-    assert result.resolution == "pendiente"
 
 
 def test_r5_vencimientos_equivalentes_con_distintos_desplazamientos():

@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import psycopg
 import pytest
-from auth_helpers import login_as, ticket_rows
+from auth_helpers import ticket_rows
 from sqlalchemy import create_engine, event, func, literal, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
@@ -39,9 +39,9 @@ def _create_ticket(engine, *, age=timedelta(hours=5), level=1, assigned=True,
     with engine.begin() as connection:
         now = connection.scalar(select(func.clock_timestamp()))
         created_at = now - age
-        category = connection.scalar(select(Category.id).where(Category.name == "Accesos"))
-        agent = connection.scalar(select(Identity.id).where(Identity.username == "soporte-demo"))
-        connection.execute(Ticket.__table__.insert().values(
+        category = select(Category.id).where(Category.name == "Accesos").scalar_subquery()
+        agent = select(Identity.id).where(Identity.username == "soporte-demo").scalar_subquery()
+        statement = Ticket.__table__.insert().values(
             client_id=10001,
             category_id=category,
             priority="Urgente",
@@ -54,47 +54,90 @@ def _create_ticket(engine, *, age=timedelta(hours=5), level=1, assigned=True,
             first_response_at=created_at + response_after if response_after is not None else None,
             closed_at=created_at + close_after if close_after is not None else None,
             status=status,
-        ))
-    return _only_ticket(engine)
+        ).returning(Ticket.__table__)
+        return dict(connection.execute(statement).mappings().one())
 
 
-@pytest.mark.parametrize(
-    ("ticket_fields", "first", "resolution", "escalated"),
-    [
-        ({"age": timedelta(minutes=16)}, True, False, False),
-        ({"age": timedelta(minutes=16), "assigned": False}, True, False, False),
-        ({"response_after": FIRST_DEADLINE}, False, True, True),
-        ({"response_after": timedelta(minutes=16), "assigned": False}, True, True, True),
-        ({"level": 2}, True, True, True),
-        ({"level": 3}, True, True, False),
-        ({"status": "cerrado", "close_after": timedelta(hours=4, minutes=1)}, True, True, False),
-        ({"status": "cerrado", "age": timedelta(minutes=2), "close_after": timedelta(minutes=1)},
-         True, False, False),
-        ({"status": "cerrado", "response_after": FIRST_DEADLINE, "close_after": RESOLUTION_DEADLINE},
-         False, False, False),
-        ({"age": timedelta(minutes=1)}, False, False, False),
-    ],
-    ids=[
-        "first-only-assigned", "first-only-unassigned", "resolution-only", "both-tardy-response",
-        "level-two", "level-three", "late-close", "early-close-without-response",
-        "events-exactly-at-deadline", "both-pending",
-    ],
-)
-def test_r2_r3_r4_r5_r6_applies_only_eligible_changes(seeded_auth_engine, ticket_fields, first, resolution, escalated):
+def _tickets_by_id(engine):
+    return {row.id: row._mapping for row in ticket_rows(engine)}
+
+
+def _assert_application(engine, before, **changes):
+    ticket_id = before["id"]
+    expected = _tickets_by_id(engine)
+    expected[ticket_id] = {**before, **changes}
+
+    assert apply_breaches(engine, ticket_id) is bool(changes)
+    assert _tickets_by_id(engine) == expected
+    if changes:
+        assert apply_breaches(engine, ticket_id) is False
+        assert _tickets_by_id(engine) == expected
+
+
+def test_r3_pending_or_met_deadlines_leave_tickets_unchanged(seeded_auth_engine, subtests):
     engine = seeded_auth_engine
-    before = _create_ticket(engine, **ticket_fields)
-    assert apply_breaches(engine, before["id"]) is (first or resolution)
-    expected = {**before, FIRST_MARK: first, RESOLUTION_MARK: resolution}
-    if escalated:
-        expected.update(level=before["level"] + 1, assignee_id=None)
-    assert _only_ticket(engine) == expected
-    assert apply_breaches(engine, before["id"]) is False
-    assert _only_ticket(engine) == expected
+    with subtests.test(sla="pending"):
+        _assert_application(engine, _create_ticket(engine, age=timedelta(minutes=1)))
+    with subtests.test(sla="met-at-deadlines"):
+        before = _create_ticket(
+            engine, status="cerrado", response_after=FIRST_DEADLINE, close_after=RESOLUTION_DEADLINE,
+        )
+        _assert_application(engine, before)
 
 
-def test_r4_r5_r10_marks_in_separate_cycles_and_escalates_from_manual_level(auth_context, monkeypatch):
+def test_r2_r4_first_breach_alone_preserves_assignment(seeded_auth_engine, subtests):
+    engine = seeded_auth_engine
+    for assigned in (True, False):
+        with subtests.test(assigned=assigned):
+            before = _create_ticket(engine, age=timedelta(minutes=16), assigned=assigned)
+            _assert_application(engine, before, first_response_breach_marked=True)
+
+
+def test_r2_r3_early_close_without_reply_marks_only_first_response(seeded_auth_engine):
+    engine = seeded_auth_engine
+    before = _create_ticket(
+        engine, status="cerrado", age=timedelta(minutes=2), close_after=timedelta(minutes=1),
+    )
+    _assert_application(engine, before, first_response_breach_marked=True)
+
+
+def test_r3_r5_reply_at_deadline_leaves_only_resolution_to_escalate(seeded_auth_engine):
+    engine = seeded_auth_engine
+    before = _create_ticket(engine, response_after=FIRST_DEADLINE)
+    _assert_application(engine, before, resolution_breach_marked=True, level=2, assignee_id=None)
+
+
+def test_r2_r5_both_breaches_escalate_one_level(seeded_auth_engine, subtests):
+    engine = seeded_auth_engine
+    for level, fields in (
+        (1, {"response_after": timedelta(minutes=16), "assigned": False}),
+        (2, {}),
+    ):
+        with subtests.test(level=level):
+            before = _create_ticket(engine, level=level, **fields)
+            _assert_application(
+                engine, before, first_response_breach_marked=True, resolution_breach_marked=True,
+                level=level + 1, assignee_id=None,
+            )
+
+
+def test_r6_closed_or_top_level_tickets_keep_level_and_assignee(seeded_auth_engine, subtests):
+    engine = seeded_auth_engine
+    late_close = RESOLUTION_DEADLINE + timedelta(microseconds=1)
+    for case, fields in (
+        ("level-three", {"level": 3}),
+        ("late-close", {"status": "cerrado", "close_after": late_close}),
+        ("closure-date-only", {"close_after": late_close}),
+    ):
+        with subtests.test(case=case):
+            before = _create_ticket(engine, **fields)
+            _assert_application(engine, before, first_response_breach_marked=True, resolution_breach_marked=True)
+
+
+def test_r4_r5_r10_marks_in_separate_cycles_and_escalates_from_manual_level(
+    auth_context, support_headers, monkeypatch,
+):
     client, engine = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
     before = _create_ticket(engine)
     ticket_id = before["id"]
     due_at = before["resolution_due_at"]
@@ -107,9 +150,11 @@ def test_r4_r5_r10_marks_in_separate_cycles_and_escalates_from_manual_level(auth
             **before, FIRST_MARK: True,
         }
 
-    response = client.post(f"/tickets/{ticket_id}/escalate",
-                           headers={"Authorization": f"Bearer {token}"}, json={"target_level": 2})
+    response = client.post(
+        f"/tickets/{ticket_id}/escalate", headers=support_headers, json={"target_level": 2},
+    )
     assert response.status_code == 200
+    assert response.json() == {"level": 2, "assignee_id": None}
     overdue_at = due_at + timedelta(seconds=1)
     clock.return_value = literal(overdue_at)
     with engine.connect() as observer:
@@ -264,6 +309,7 @@ def test_r7_two_verifiers_that_detected_the_same_candidate_escalate_once(seeded_
         first_worker.dispose()
 
     expected = {**before, RESOLUTION_MARK: True, "level": 2, "assignee_id": None}
+    assert _only_ticket(engine) == expected
     restarted = create_engine(engine.url, poolclass=NullPool)
     try:
         assert apply_breaches(restarted, ticket_id) is False
@@ -272,80 +318,122 @@ def test_r7_two_verifiers_that_detected_the_same_candidate_escalate_once(seeded_
         restarted.dispose()
 
 
-@pytest.mark.parametrize(
-    ("action", "auto_first", "agent_level", "status", "response_on_time"),
-    [
-        ("first-response", False, 1, 201, False),
-        ("close", False, 1, 200, False),
-        ("escalate", False, 1, 200, False),
-        ("first-response", True, 1, 403, False),
-        ("close", True, 1, 403, False),
-        ("escalate", True, 1, 403, False),
-        ("escalate", True, 2, 409, False),
-        pytest.param("first-response", False, 1, 201, True, id="timely-first-response"),
-    ],
-)
-def test_r8_serializes_verification_and_support(
-    auth_context, monkeypatch, action, auto_first, agent_level, status, response_on_time,
-):
-    client, engine = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    before = _create_ticket(engine)
-    ticket_id = before["id"]
-    with engine.begin() as connection:
-        connection.execute(
-            update(Identity).where(Identity.username == "soporte-demo").values(support_level=agent_level)
-        )
-    cutoff = None
-    if response_on_time:
-        response_due_at = before["first_response_due_at"]
-        cutoff = response_due_at + timedelta(seconds=1)
-        _freeze_database_clock(monkeypatch, tickets, response_due_at)
-        _freeze_database_clock(monkeypatch, sla_breaches, cutoff)
-    with engine.connect() as connection:
-        (candidate,) = detect_breaches(connection, cutoff=cutoff).candidates
-    assert candidate == Candidate(ticket_id, True, not response_on_time)
-
-    def support():
-        body = {"first-response": {"text": ANSWER}, "close": None, "escalate": {"target_level": 2}}
-        return client.post(f"/tickets/{ticket_id}/{action}",
-                           headers={"Authorization": f"Bearer {token}"}, json=body[action])
-
-    def verify():
-        return apply_breaches(engine, candidate.ticket_id)
-
-    monkeypatch.setenv("PGOPTIONS", "-c statement_timeout=12s")
-    ordered = (verify, support) if auto_first else (support, verify)
+def _queue_operations(engine, ticket_id, first, second):
     with ThreadPoolExecutor(max_workers=2) as executor:
         with engine.begin() as holder, engine.connect().execution_options(isolation_level="AUTOCOMMIT") as observer:
             holder.execute(select(Ticket.id).where(Ticket.id == ticket_id).with_for_update())
             blocker = holder.scalar(select(func.pg_backend_pid()))
-            futures = []
-            for operation in ordered:
-                future = executor.submit(operation)
-                futures.append(future)
-                blocker = _wait_for_blocked_backend(observer, blocker, future)
-        first, second = (future.result(timeout=5) for future in futures)
+            first_result = executor.submit(first)
+            first_pid = _wait_for_blocked_backend(observer, blocker, first_result)
+            second_result = executor.submit(second)
+            _wait_for_blocked_backend(observer, first_pid, second_result)
+        return first_result.result(timeout=5), second_result.result(timeout=5)
 
-    applied, response = (first, second) if auto_first else (second, first)
-    assert applied is (not response_on_time)
-    assert response.status_code == status
-    expected = {**before, FIRST_MARK: True, RESOLUTION_MARK: True, "level": 2, "assignee_id": None}
-    if response_on_time:
-        assert datetime.fromisoformat(response.json()["registered_at"]) == response_due_at
-        expected = {**before, "first_response_text": ANSWER, "first_response_at": response_due_at}
-    elif status == 403:
-        assert response.json() == {"detail": {"code": "forbidden"}}
-    elif status == 409:
-        assert response.json() == {"detail": {"code": "invalid_level_transition"}}
-    elif action == "first-response":
-        expected.update(
-            first_response_text=ANSWER,
-            first_response_at=datetime.fromisoformat(response.json()["registered_at"]),
-        )
-    elif action == "close":
-        expected.update(status="cerrado", closed_at=datetime.fromisoformat(response.json()["closed_at"]),
-                        level=before["level"], assignee_id=before["assignee_id"])
-    else:
-        expected["level"] = 3
-    assert _only_ticket(engine) == expected
+
+@pytest.fixture
+def support_race(auth_context, support_headers, monkeypatch):
+    client, engine = auth_context
+    monkeypatch.setenv("PGOPTIONS", "-c statement_timeout=12s")
+    before = _create_ticket(engine)
+    ticket_id = before["id"]
+
+    def run(action, *, auto_first=False, cutoff=None):
+        with engine.connect() as connection:
+            detection = detect_breaches(connection, cutoff=cutoff)
+        (candidate,) = detection.candidates
+        assert candidate == Candidate(ticket_id, True, detection.cutoff > before["resolution_due_at"])
+
+        def support():
+            body = {"first-response": {"text": ANSWER}, "close": None, "escalate": {"target_level": 2}}
+            return client.post(f"/tickets/{ticket_id}/{action}", headers=support_headers, json=body[action])
+
+        def verify():
+            return apply_breaches(engine, candidate.ticket_id)
+
+        if auto_first:
+            applied, response = _queue_operations(engine, ticket_id, verify, support)
+        else:
+            response, applied = _queue_operations(engine, ticket_id, support, verify)
+        return applied, response
+
+    return engine, before, run
+
+
+@pytest.mark.parametrize("action", ["first-response", "close", "escalate"])
+def test_r8_automatic_escalation_revokes_level_one_access(support_race, action):
+    engine, before, run = support_race
+    applied, response = run(action, auto_first=True)
+
+    assert applied is True
+    assert response.status_code == 403
+    assert response.json() == {"detail": {"code": "forbidden"}}
+    assert _only_ticket(engine) == {
+        **before, FIRST_MARK: True, RESOLUTION_MARK: True, "level": 2, "assignee_id": None,
+    }
+
+
+def test_r8_authorized_agent_cannot_escalate_to_level_already_reached(support_race):
+    engine, before, run = support_race
+    with engine.begin() as connection:
+        connection.execute(update(Identity).where(Identity.username == "soporte-demo").values(support_level=2))
+    applied, response = run("escalate", auto_first=True)
+
+    assert applied is True
+    assert response.status_code == 409
+    assert response.json() == {"detail": {"code": "invalid_level_transition"}}
+    assert _only_ticket(engine) == {
+        **before, FIRST_MARK: True, RESOLUTION_MARK: True, "level": 2, "assignee_id": None,
+    }
+
+
+def test_r8_verifier_preserves_late_response_registered_first(support_race):
+    engine, before, run = support_race
+    applied, response = run("first-response")
+
+    assert applied is True
+    assert response.status_code == 201
+    registered_at = datetime.fromisoformat(response.json()["registered_at"])
+    assert registered_at > before["first_response_due_at"]
+    assert _only_ticket(engine) == {
+        **before, FIRST_MARK: True, RESOLUTION_MARK: True, "level": 2, "assignee_id": None,
+        "first_response_text": ANSWER, "first_response_at": registered_at,
+    }
+
+
+def test_r8_verifier_discards_candidate_after_timely_response(support_race, monkeypatch):
+    engine, before, run = support_race
+    due_at = before["first_response_due_at"]
+    cutoff = due_at + timedelta(seconds=1)
+    _freeze_database_clock(monkeypatch, tickets, due_at)
+    _freeze_database_clock(monkeypatch, sla_breaches, cutoff)
+    applied, response = run("first-response", cutoff=cutoff)
+
+    assert applied is False
+    assert response.status_code == 201
+    assert datetime.fromisoformat(response.json()["registered_at"]) == due_at
+    assert _only_ticket(engine) == {**before, "first_response_text": ANSWER, "first_response_at": due_at}
+
+
+def test_r8_verifier_marks_without_escalating_after_close(support_race):
+    engine, before, run = support_race
+    applied, response = run("close")
+
+    assert applied is True
+    assert response.status_code == 200
+    closed_at = datetime.fromisoformat(response.json()["closed_at"])
+    assert closed_at > before["resolution_due_at"]
+    assert _only_ticket(engine) == {
+        **before, FIRST_MARK: True, RESOLUTION_MARK: True, "status": "cerrado", "closed_at": closed_at,
+    }
+
+
+def test_r8_verifier_escalates_from_level_reached_manually(support_race):
+    engine, before, run = support_race
+    applied, response = run("escalate")
+
+    assert applied is True
+    assert response.status_code == 200
+    assert response.json() == {"level": 2, "assignee_id": None}
+    assert _only_ticket(engine) == {
+        **before, FIRST_MARK: True, RESOLUTION_MARK: True, "level": 3, "assignee_id": None,
+    }
