@@ -45,8 +45,8 @@ que se describen en este backlog.
   Calcular los vencimientos de primera respuesta y resolución por prioridad y
   determinar su cumplimiento con las fechas que registran las fases 008 y 009.
 
-- [ ] **006 — MDA-6: Marcado y escalamiento automático.**
-  [Historia](#mda-6--marcado-y-escalamiento-automático).
+- [x] **006 — MDA-6: Marcado y escalamiento automático.**
+  [Historia](#mda-6--marcado-y-escalamiento-automático) → [spec](006-sla-vencido/spec.md).
   Depende de MDA-1, MDA-4 y MDA-5 integradas. Registrar ambos incumplimientos
   y escalar una sola vez por resolución vencida si el ticket está abierto
   y por debajo del nivel 3. MDA-4 y MDA-5 son independientes entre sí.

@@ -88,10 +88,33 @@ Si ya levantaste el entorno con `--project-name mesa-ayuda-dev`, seguí usando
 ese parámetro en los comandos de desarrollo para acceder a su volumen existente.
 
 El arranque espera a PostgreSQL, aplica las migraciones pendientes y luego inicia
-la API. Para aplicar las migraciones manualmente:
+la API y el servicio `sla-worker`. Para aplicar las migraciones manualmente:
 
 ```sh
 docker compose run --rm migrate
+```
+
+El verificador busca incumplimientos al arrancar y vuelve a buscar cada 20
+segundos desde el inicio de la última selección exitosa. Reintenta los fallos
+de selección y, al recuperar la conexión o reiniciar, busca todos los
+incumplimientos que todavía estén sin marcar. Si falla la confirmación de un
+ticket, reintenta ese ticket en el mismo ciclo. Cada intento de aplicación
+lee las marcas bajo bloqueo para evitar duplicar un ascenso.
+
+`docker compose logs sla-worker` muestra los conteos por SLA, la duración de
+la detección y el tiempo hasta confirmar los cambios. También registra
+demoras y ciclos interrumpidos. Al reconectar, la duración informada toma
+como referencia el inicio del último intento que encontró la conexión
+indisponible. La prueba con reloj controlado mide desde el momento en que
+vuelve a estar disponible.
+
+Para ejecutar un solo ciclo en la base de pruebas y salir al confirmar sus
+resultados:
+
+```sh
+docker compose --project-name mesa-ayuda-test --profile test run --rm test sh -c \
+  'alembic upgrade head && python -m app.sla_worker --once'
+docker compose --project-name mesa-ayuda-test --profile test down
 ```
 
 La carga de datos sintéticos es explícita y no se ejecuta automáticamente. Definí
