@@ -73,7 +73,7 @@ sin descripciones.
   para identificar dónde se concentra el trabajo pendiente.
 
 - [ ] **011 — MDA-11: Cumplimiento de SLA.**
-  [Historia](#mda-11--cumplimiento-de-sla).
+  [Historia](#mda-11--cumplimiento-de-sla) → [spec](011-cumplimiento-sla/spec.md).
   Antes del spec, acordar qué fecha determina la inclusión, los denominadores,
   el tratamiento de tickets abiertos y SLA pendientes y qué mostrar sin datos.
   Se propone usar el cálculo de MDA-4 para evitar que el resultado
