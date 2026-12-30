@@ -39,7 +39,7 @@ de fase con ambas tareas integradas.
 
 ## T02 — Filtrar el listado autorizado
 
-- [ ] **R2.** Probar por identificadores y totales la omisión, `true` y
+- [x] **R2.** Probar por identificadores y totales la omisión, `true` y
   `false` para cada marca, y la combinación de ambas con filtros de MDA-1.
   Verificar el orden y desempate existentes, el corte de página y el total
   de una página vacía. Reutilizar el patrón de
@@ -47,27 +47,28 @@ de fase con ambas tareas integradas.
   para confirmar un cambio de marca entre conteo y lectura de filas.
   Comprobar la misma vista durante esa respuesta y el cambio de total y
   filas en la siguiente consulta.
-- [ ] **R3.** Rechazar valores vacíos, mayúsculas, números y repeticiones,
+- [x] **R3.** Rechazar valores vacíos, mayúsculas, números y repeticiones,
   incluso iguales. Cubrir los [ejemplos del spec](spec.md#ejemplos-de-validación-del-listado),
   una consulta con marca, parámetro desconocido, `client_id` mal formado y
   paginación inválida, y otra de soporte con un cliente inexistente y otro
   error. Comprobar todos los parámetros afectados en un solo 422 sin tickets.
-- [ ] **R4 y R5.** Probar sin sesión, con sesión inválida o vencida (401)
+- [x] **R4 y R5.** Probar sin sesión, con sesión inválida o vencida (401)
   y con operaciones (403), incluso con filtros inválidos. Verificar que
   las denegaciones no incluyan tickets, marcas ni totales.
-- [ ] **R6 y R7.** Consultar con soporte de nivel 1 tickets de nivel 3 de
+- [x] **R6 y R7.** Consultar con soporte de nivel 1 tickets de nivel 3 de
   dos clientes. Comparar el listado global y el filtrado por cliente. Con
   marcas iguales para ambos clientes, comprobar las filas y el total del
   titular, con y sin filtros de marca y en una página vacía.
-- [ ] **R9.** Enviar una sola vez un `client_id` ajeno existente,
+- [x] **R9.** Enviar una sola vez un `client_id` ajeno existente,
   inexistente y fuera de rango, con marca válida e inválida. Verificar
   que el 403 tenga prioridad sobre el 422 y no exponga datos. Repetir
   `client_id` con el propio y el ajeno en ambos órdenes y una marca
   inválida. Exigir un 422 que identifique ambos campos.
-- [ ] **Contrato y evidencia.** Verificar en OpenAPI que ambos parámetros
-  sean opcionales y admitan los textos `true` y `false`. Registrar el
-  fallo esperado, el resultado tras implementar y las regresiones de
-  validación, permisos y paginación, también sin filtros de marca.
+- [x] **Contrato y evidencia.** OpenAPI documenta filtros opcionales con los textos
+  `true` y `false`. R2 falló en la base con 422 por filtro desconocido.
+  En PostgreSQL aislado pasaron 11 pruebas y 37 subpruebas en serie (5,65 s)
+  y la regresión de listado, paginación y worker con cuatro procesos
+  (135 pruebas y 22 subpruebas en 46,62 s). [PR #56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56).
 
 ## T03 — Verificar el flujo completo con MDA-6
 
