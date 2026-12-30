@@ -57,4 +57,4 @@ sobre la validación de parámetros, como en [MDA-10](../010-consulta-incumplimi
 
 ## Preguntas abiertas
 
-Ninguna. Pendiente de aprobación del spec por el equipo.
+Ninguna.
