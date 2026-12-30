@@ -40,11 +40,13 @@ sobre la validación de parámetros, como en [MDA-10](../010-consulta-incumplimi
 - **R5.** CUANDO se entregue el reporte, el sistema DEBERÁ mostrar únicamente
   tres pares de nivel y cantidad, uno por cada nivel 1, 2 y 3, con cero
   donde no haya tickets abiertos.
-- **R6.** CUANDO se confirme un escalamiento o cierre durante la consulta,
-  el sistema DEBERÁ presentar los tres recuentos correspondientes a un mismo
-  estado confirmado, anterior o posterior al cambio.
-- **R7.** CUANDO se consulte el reporte, el sistema DEBERÁ generar el reporte
-  sin modificar tickets, incluso si hay vencimientos pendientes de verificación.
+- **R6.** CUANDO se entregue el reporte de R4, el sistema DEBERÁ mostrar
+  los tres recuentos correspondientes a un único estado confirmado de los tickets
+  en algún momento de la consulta, incluso si durante ella se crean,
+  escalan o cierran tickets.
+- **R7.** CUANDO se reciba cualquier solicitud de reporte, el sistema DEBERÁ
+  procesarla sin modificar tickets, incluso si la solicitud se rechaza o
+  hay vencimientos pendientes de verificación.
 
 ## Fuera de alcance
 
