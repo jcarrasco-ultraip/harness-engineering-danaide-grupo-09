@@ -18,9 +18,10 @@ Ubicá la carpeta de la fase en [`specs/backlog.md`](specs/backlog.md).
 | [`app/main.py`](app/main.py), [`app/auth.py`](app/auth.py) | Rutas, validación HTTP, sesiones y permisos | Al tocar la API o el acceso a tickets |
 | [`app/models.py`](app/models.py), [`app/database.py`](app/database.py), [`migrations/`](migrations/) | Modelos SQLAlchemy, conexión y migraciones Alembic | Al cambiar persistencia o esquema |
 | [`app/seed.py`](app/seed.py) | Carga explícita de identidades, clientes y categorías sintéticos | Al preparar datos locales o revisar la carga inicial |
+| [`docs/testing.md`](docs/testing.md) | Normas de cobertura, aislamiento y tiempos de ejecución | Lectura obligatoria antes de escribir, modificar o revisar pruebas |
 | [`tests/`](tests/), [`pytest.ini`](pytest.ini) | Suite pytest y fixtures de PostgreSQL | Antes de escribir o ejecutar una prueba |
 | [`compose.yaml`](compose.yaml), [`Dockerfile`](Dockerfile), `requirements*.txt` | Servicios, imágenes y dependencias fijadas | Al cambiar el entorno de desarrollo o de tests |
-| [`.cursor/`](.cursor/), [`docs/mcp-github.md`](docs/mcp-github.md) | Automatización del flujo y acceso a historias por MCP | Al usar el harness de Cursor o configurar GitHub Issues |
+| [`.agents/skills/`](.agents/skills/), [`.codex/`](.codex/), [`docs/mcp-github.md`](docs/mcp-github.md) | Automatización del flujo y acceso a historias por MCP | Al usar el harness de Codex o configurar GitHub Issues |
 
 ## Cómo se corre
 
@@ -45,16 +46,21 @@ docker compose --project-name mesa-ayuda-dev up --build
 
 La API queda en `http://localhost:8000`. Para cargar los datos sintéticos, seguí [Desarrollo local](README.md#desarrollo-local).
 
+En Windows, preferí PowerShell 7 (`pwsh`). Si falta, usá comandos simples sin `&&` ni `||`.
+
 ## Cómo trabajamos
 
 1. Tomá la primera fase pendiente del backlog. Creá una rama `MDA-n-<tema>` desde el `main` del fork y acordá el spec antes de implementar.
 2. Hacé un commit por tarea con el formato `MDA-n Tnn: <descripción del cambio>`.
-3. Nombrá las pruebas de aceptación `test_r<n>_<comportamiento>`. Escribí el test, verificá el fallo esperado, implementá y volvé a correr el test y la regresión afectada.
+3. Seguí las [normas de pruebas](docs/testing.md). Escribí el test, verificá el fallo esperado, implementá y volvé a correr el test y la regresión afectada.
 4. Consultá las dependencias en `tasks.md` para elegir la base de la rama de tarea. Enlazá el spec y adjuntá la evidencia en el PR. Seguí la [forma de trabajo](constitution.md#forma-de-trabajo) para el destino, la revisión y el orden de integración.
+
+Para los PRs, pasá `--repo <fork>` a los comandos `gh pr` y usá el fork de `origin`.
+Si falla el acceso, verificá la conexión y la sesión con `gh auth status --hostname github.com`.
 
 ## Qué no se toca
 
 - La constitución y el orden o tamaño de las fases requieren acuerdo del equipo.
-- Marcá la casilla del backlog recién después del merge. El [verificador de cierre](.cursor/skills/cerrar-fase/verificar_cierre.py) modifica la casilla cuando pasan los controles. Evitá usarlo como chequeo previo al PR.
+- Incluí la casilla marcada en el PR de fase. El cierre se hace efectivo al integrar en `main`. El [verificador de cierre](.agents/skills/cerrar-fase/verificar_cierre.py) solo escribe con `--marcar` después de verificar la fase.
 - Mantené los cambios dentro del alcance del spec de la fase y usá la base aislada para los tests.
 - Usá solo datos sintéticos y mantené los secretos fuera del repo. [Seguridad y datos](constitution.md#seguridad-y-datos).

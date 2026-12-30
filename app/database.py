@@ -1,8 +1,10 @@
 """Database URL helpers shared by SQLAlchemy and Alembic."""
 
 import os
+from threading import Lock
 
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine, URL, make_url
 
 
 def get_database_url() -> URL:
@@ -18,3 +20,23 @@ def get_database_url() -> URL:
         raise ValueError("DATABASE_URL must use PostgreSQL with psycopg")
 
     return url
+
+
+class Database:
+    """Own one pool per API lifespan, without connecting during liveness checks."""
+
+    def __init__(self) -> None:
+        self._engine: Engine | None = None
+        self._lock = Lock()
+
+    def engine(self) -> Engine:
+        with self._lock:
+            if self._engine is None:
+                self._engine = create_engine(get_database_url(), hide_parameters=True, pool_pre_ping=True)
+            return self._engine
+
+    def close(self) -> None:
+        with self._lock:
+            if self._engine is not None:
+                self._engine.dispose()
+                self._engine = None
