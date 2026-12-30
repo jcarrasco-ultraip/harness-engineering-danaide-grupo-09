@@ -12,6 +12,7 @@ y verificar la regresión de partida.
 | T01 — Persistir marcas y detectar incumplimientos | Fase actualizada | R1, R2, R3, R4 |
 | T02 — Aplicar marcas y escalar | Fase con T01 | R2, R3, R4, R5, R6, R7, R8, R10 |
 | T03 — Ejecutar y recuperar el verificador | Fase con T01 y T02 | R1, R7, R9, R10 |
+| T04 — Verificar cobertura y sensibilidad de las pruebas de aceptación | Fase con T01–T03 | R1–R10 |
 
 ## T01 — Persistir marcas y detectar incumplimientos
 
@@ -43,6 +44,21 @@ antes de implementar por la ausencia de la migración, las columnas o el
 módulo de detección. La validación de T01 en PostgreSQL aislado pasó las 21
 pruebas de `tests/mda_6` y `tests/mda_4/test_deadlines.py` tras el ajuste
 de lint. La regresión completa pasó 402 pruebas y 2 subpruebas.
+
+Tras el merge `daa9774`, se adaptaron las pruebas a las
+[normas de pruebas](../../docs/testing.md). Las tres subpruebas de frontera
+comparten tickets y comparan ambos SLA con MDA-4. Los casos adicionales
+de R1–R3 distinguen el reloj de PostgreSQL con y sin candidatos, las señales
+de cierre, los eventos tardíos, las marcas previas y los tres escenarios
+de migración. En un contenedor descartable, sustituir `>` por `>=` en los
+cortes hizo fallar la igualdad exacta. Borrar la asignación al detectar
+hizo fallar la comparación de la fila completa de R4.
+
+| Ejecución en PostgreSQL aislado | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| `pytest -q tests/mda_6` | 9 | 3 | 4,44 s |
+| `pytest -q -n 1 tests/mda_6 tests/mda_4/test_deadlines.py` | 16 | 7 | 16,02 s |
+| `pytest -q -n 4 --dist=worksteal tests` | 359 | 56 | 73,61 s |
 
 ## T02 — Aplicar marcas y escalar
 
@@ -79,6 +95,30 @@ La prueba de confirmación incierta cerró la conexión del controlador
 después de confirmar y reintentó el mismo identificador desde otro motor.
 La regresión en PostgreSQL aislado pasó 115 pruebas de MDA-4, MDA-5, MDA-6,
 MDA-8 y MDA-9, incluidas las 23 pruebas de T02.
+
+### T02 después de adaptar las pruebas a la [guía](../../docs/testing.md)
+
+Antes del ajuste, T02 pasó 24 pruebas en 14,40 s con `pytest -q -n 1`.
+Las subpruebas ahora comparten el catálogo y usan un
+ticket por variante. Se comparan las filas completas para detectar también
+cambios en otros tickets. Las operaciones de soporte usan `support_headers`.
+
+Los casos adicionales de R2–R5 distinguen plazos pendientes, eventos en el
+límite, cierres sin respuesta y ascensos desde ambos niveles, en uno o dos
+ciclos. R7 separa reversión, confirmación incierta, vencimiento durante el
+bloqueo y dos verificadores simultáneos. R8 conserva ambos órdenes para
+responder, cerrar y escalar. También distingue la respuesta en plazo de la
+tardía y el rechazo por nivel insuficiente del rechazo por destino ya alcanzado.
+
+En un contenedor descartable, ignorar `closed_at` al decidir el ascenso hizo
+fallar la comparación de filas de R6 en `closure-date-only`. Omitir la
+validación del nivel del agente hizo fallar el 403 de R8 en las tres rutas.
+
+| Ejecución en PostgreSQL aislado | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| `pytest -q -n 1 tests/mda_6/test_application.py` | 20 | 9 | 13,77 s |
+| `pytest -q -n 4 --dist=worksteal tests/mda_4 tests/mda_5 tests/mda_6 tests/mda_8 tests/mda_9` | 99 | 27 | 33,66 s |
+| `pytest -q -n 4 --dist=worksteal tests` | 382 | 62 | 80,07 s |
 
 ## T03 — Ejecutar y recuperar el verificador
 
@@ -153,6 +193,56 @@ conexión confirmó las dos marcas, el estado abierto, el nivel 2 y la
 desasignación. El detalle y el listado devolvieron el mismo estado, nivel
 y asignación. La prueba se repite sobre la rama de fase tras integrar las
 tres tareas.
+
+### T03 después de adaptar las pruebas a la [guía](../../docs/testing.md)
+
+La ejecución inicial en paralelo falló en 4 de 15 pruebas. El límite de
+2 s podía vencer antes del bloqueo de conexión o lectura y los dos casos
+de `COMMIT` agotaban la espera del ciclo. Ahora el proxy señala cuándo
+se alcanza el bloqueo antes de acortar la espera del proceso. Para R7
+corta la conexión antes de enviar `COMMIT` o después de recibir la respuesta
+de PostgreSQL. Otra conexión comprueba la fila antes y después del reintento.
+
+Los casos adicionales de R1 distinguen los reintentos dentro del plazo,
+su agotamiento y el registro de demoras. R9 y R10 cubren el arranque y
+el reinicio con nuevos pendientes, la reconexión, un bloqueo de fila y
+una segunda detección mientras se aplica la primera. El detalle y el
+listado se verifican en subpruebas con `support_headers`.
+
+En una copia descartable, programar el ciclo desde la recepción en vez
+del inicio hizo fallar `next_scan_at` en los tres casos de R1. Confirmar
+el segundo ciclo mientras el primero seguía en curso hizo fallar
+`assert not second.completed.done()` en R10.
+
+| Ejecución de pytest | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| Reloj controlado en `test_worker.py`, sin PostgreSQL | 8 | 0 | 0,33 s |
+| `tests/mda_6/test_worker.py` | 15 | 4 | 29,17 s |
+| `tests/mda_6 tests/test_compose_config.py tests/test_compose_session_ttl.py` | 54 | 6 | 47,51 s |
+| `tests` | 401 | 57 | 96,05 s |
+
+Las tres últimas ejecuciones usaron `pytest -q -n 4 --dist=worksteal`
+con PostgreSQL aislado. T03 completa superó la referencia de 15 s.
+Al revisar `--durations=15`, el arranque y reinicio del proceso real
+tardaron 18,06 s y el caso de bloqueo de fila tardó 12,22 s. Se conservan
+ambos para verificar la persistencia entre procesos y el avance de otros
+tickets durante la espera del bloqueo. La regresión y la suite completa
+quedaron dentro de sus respectivos objetivos.
+
+## T04 — Verificar cobertura y sensibilidad de las pruebas de aceptación
+
+- [ ] Cruzar R1–R10 del spec con los casos de `tests/mda_6/`. Reusar los
+  casos existentes, conservar la convención `test_r<n>_<comportamiento>`
+  y completar los comportamientos que carezcan de una comprobación directa.
+- [ ] Ejecutar cada caso nuevo o ajustado sobre la fase integrada. Si ya
+  pasa, comprobar que falle por el motivo esperado al introducir una
+  regresión deliberada de la regla en una copia descartable. Registrar el
+  comando y la aserción que falla. Descartar la variante antes del commit.
+  Si la prueba descubre un defecto vigente, documentar su reproducción
+  para corregirlo por separado.
+- [ ] Ejecutar los casos focalizados, la regresión afectada y la suite
+  completa con PostgreSQL aislado y datos sintéticos. Adjuntar al PR de T04
+  la trazabilidad R1–R10 y la evidencia de fallo y ejecución exitosa.
 
 ## Evidencia e integración
 
