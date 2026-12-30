@@ -7,8 +7,8 @@ from alembic import command
 from alembic.config import Config
 from auth_helpers import SYNTHETIC_PASSWORDS, session_for, session_headers
 from fastapi.testclient import TestClient
-from sqlalchemy import Table, create_engine, inspect, select
-from sqlalchemy.engine import Connection, Engine, URL
+from sqlalchemy import Table, create_engine, event, inspect, select
+from sqlalchemy.engine import URL, Connection, Engine
 from sqlalchemy.pool import NullPool
 
 from app.database import get_database_url
@@ -135,6 +135,21 @@ def auth_context(
     monkeypatch.delenv("MDA_SESSION_TTL_SECONDS", raising=False)
     with TestClient(app) as client:
         yield client, seeded_auth_engine
+
+
+@pytest.fixture
+def list_sql_queries():
+    queries = []
+
+    def record_list_queries(_connection, _cursor, statement, *_args):
+        if "FROM tickets" in statement or "FROM clients" in statement:
+            queries.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", record_list_queries)
+    try:
+        yield queries
+    finally:
+        event.remove(Engine, "before_cursor_execute", record_list_queries)
 
 
 @pytest.fixture
