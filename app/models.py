@@ -178,3 +178,9 @@ class Ticket(Base):
     resolution_due_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=FetchedValue(),
     )
+    first_response_breach_marked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false(),
+    )
+    resolution_breach_marked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false(),
+    )
