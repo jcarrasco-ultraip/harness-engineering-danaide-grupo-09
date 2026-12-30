@@ -36,7 +36,12 @@ def test_r8_detail_shows_closure_only_to_authorized_readers(auth_context, valid_
 
     listed = client.get("/tickets", headers=owner_headers)
     assert listed.status_code == 200
-    assert listed.json()["items"] == [{**ticket, "status": "cerrado"}]
+    assert listed.json()["items"] == [{
+        **ticket,
+        "status": "cerrado",
+        "first_response_breach_marked": False,
+        "resolution_breach_marked": False,
+    }]
 
     other_headers = sessions["cliente-10002"]
     foreign = client.get(path, headers=other_headers)
