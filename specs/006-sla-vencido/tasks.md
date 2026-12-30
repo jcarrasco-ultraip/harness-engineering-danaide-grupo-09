@@ -82,7 +82,7 @@ MDA-8 y MDA-9, incluidas las 23 pruebas de T02.
 
 ## T03 — Ejecutar y recuperar el verificador
 
-- [ ] **Aceptación de R1.** Con reloj controlado y sin tráfico, provocar
+- [x] **Aceptación de R1.** Con reloj controlado y sin tráfico, provocar
   incumplimientos justo después del corte. Exigir cada par de ticket y SLA incumplido
   dentro de 60 s desde cada incumplimiento. Con 20 s de intervalo, 7 s
   de retraso y 4 s de lectura, el resultado llega a los 31 s del corte.
@@ -90,38 +90,69 @@ MDA-8 y MDA-9, incluidas las 23 pruebas de T02.
   separados. Exigir reintentos inmediatos y recepción del resultado a más
   tardar a los 47 s y 57 s del corte, respectivamente, sin reiniciar el
   plazo ni considerar estos fallos una recuperación de R9.
-- [ ] **Registro de demoras.** En una prueba independiente, inyectar una
+- [x] **Registro de demoras.** En una prueba independiente, inyectar una
   detección a los 61 s del incumplimiento. Verificar que el control de R1
   la clasifique fuera de plazo y que se registre el exceso de 1 s.
-- [ ] **R9.** Probar arranque inmediato con pendientes anteriores al despliegue,
+- [x] **R9.** Probar arranque inmediato con pendientes anteriores al despliegue,
   reinicio del verificador mientras la API sigue disponible y reconexión.
   Exigir todos los pendientes en el primer ciclo dentro de 60 s desde que
   el verificador puede consultar los tickets, incluida la espera hasta el
   reintento. Simular conexión y lectura bloqueadas por separado.
   Verificar cancelación al vencer el presupuesto, liberación de
   recursos y detección al recuperarse. Repetir con PostgreSQL aislado.
-- [ ] **R10.** Ejecutar un solo ciclo sin tráfico y detener la programación
+- [x] **R10.** Ejecutar un solo ciclo sin tráfico y detener la programación
   del siguiente. Al finalizar el trabajo del ciclo, comprobar desde otra
   conexión que las marcas y el ascenso aplicable ya están confirmados.
   Repetir tras recuperar pendientes de R9.
-- [ ] **R7 y R10.** Con la siguiente selección deshabilitada, interrumpir
+- [x] **R7 y R10.** Con la siguiente selección deshabilitada, interrumpir
   la conexión después de detectar un ticket abierto de nivel 1 con resolución
   vencida. Probar por separado una reversión y una confirmación cuya respuesta
   se perdió. Al recuperar la conexión, exigir que el ciclo original termine
   sin otra selección, con marca de resolución, nivel 2 y asignación nula.
   Si se reinicia el proceso, verificar el mismo resultado en el primer
   ciclo de recuperación de R9.
-- [ ] Bloquear una fila y comprobar que la próxima detección y el procesamiento
+- [x] Bloquear una fila y comprobar que la próxima detección y el procesamiento
   de otros tickets continúan. Verificar que el desbloqueo y los reintentos
   dejan una sola marca por compromiso y un único ascenso cuando corresponda.
   Mantener bloqueada la fila tras detectar la primera respuesta incumplida.
   Hacer vencer la resolución y exigir su indicador en los 60 s siguientes,
   aun si el identificador ya figuraba en la selección anterior. Al liberar
   la fila, aplicar ambos cambios sin esperar otra selección.
-- [ ] Agregar el proceso y el servicio de Compose. Probar la configuración,
+- [x] Agregar el proceso y el servicio de Compose. Probar la configuración,
   el arranque tras las migraciones y la ejecución real contra `db_test`.
   Medir detección y confirmación por separado. Revisar que los registros no
   expongan textos de tickets ni secretos. Documentar arranque y recuperación.
+
+Las nueve pruebas iniciales de `tests/mda_6/test_worker.py` fallaron por la
+ausencia de `app.sla_worker`. La validación con reloj controlado detectó
+cada par de ticket y SLA a los 31, 47 y 57 s desde el corte anterior.
+La prueba de demora registró un exceso de 1 s. PostgreSQL aislado verificó
+la recuperación tras bloquear la conexión o la lectura, la reversión y la
+confirmación incierta al interrumpir el intercambio de `COMMIT`, y el
+procesamiento concurrente de otro ticket mientras una fila esperaba desbloqueo.
+La regresión de `tests/mda_6` pasó 47 pruebas.
+
+La prueba de arranque de Compose usó el servicio `sla-worker` con
+`db_test`. `migrate` terminó con código 0 y el verificador registró la
+detección y confirmación de su primer ciclo. La detección tiene un
+proceso independiente con un límite de 10 s por intento. La aplicación
+usa hasta cuatro procesos concurrentes con un límite de 15 s por intento
+y reintenta cada ticket sin esperar otra selección.
+
+La corrección del presupuesto verifica con reloj controlado que el
+intento se recorta a los 3 o 5 s restantes. Si vence el plazo global,
+el verificador registra el exceso y pasa a recuperación con una pausa
+de 5 s tras cada intento fallido. Un caso fallaba antes de la corrección
+porque iniciaba un intento completo al vencer el plazo. Pasaron las 8
+pruebas enfocadas de detección y recuperación con reloj controlado.
+
+Sobre la base provisional `b852e1b` con T01–T03, la prueba de cierre en
+PostgreSQL aislado pasó tanto en el arranque inicial como al reiniciar el
+verificador. En ambos casos, antes de consultar el ticket por HTTP, otra
+conexión confirmó las dos marcas, el estado abierto, el nivel 2 y la
+desasignación. El detalle y el listado devolvieron el mismo estado, nivel
+y asignación. La prueba se repite sobre la rama de fase tras integrar las
+tres tareas.
 
 ## Evidencia e integración
 
