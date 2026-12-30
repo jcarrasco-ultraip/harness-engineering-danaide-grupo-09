@@ -96,7 +96,9 @@ la gestión del responsable y las respuestas posteriores.
   [Historia](#mda-12--respuestas-posteriores-e-historial).
   Acordar quién puede responder según el nivel y la asignación, y qué puede
   ver cada rol. Preservar el aislamiento entre clientes y la primera
-  respuesta con su fecha de SLA según MDA-8.
+  respuesta con su fecha de SLA según MDA-8. Acordar cómo mostrar las
+  primeras respuestas históricas cuyo autor no se registró, sin atribuirlas
+  al responsable actual.
 
 - [ ] **003 — MDA-3: Reglas adicionales de cierre.**
   [Historia original](../README.md#historias-cargadas-en-jira).
@@ -104,8 +106,9 @@ la gestión del responsable y las respuestas posteriores.
   hace falta motivo, respuesta previa, restricciones
   por responsable o información adicional a la fecha de resolución que
   el cliente ya puede consultar.
-  Si el cierre básico alcanza, documentar la cobertura y acordar con el
-  equipo cómo cerrar la historia sin duplicar funcionalidad.
+  Si el cierre básico alcanza, documentar qué cubre MDA-9 y proponer al
+  equipo retirar esta casilla en un PR de backlog. Solo con su acuerdo
+  se retirará la fase, sin marcarla como implementada ni duplicar MDA-9.
 
 Al completar el tramo, validar el recorrido desde la creación y asignación
 hasta la primera respuesta, el vencimiento de resolución, el escalamiento
@@ -177,5 +180,6 @@ de cumplimiento por período, separados para primera respuesta y resolución.
 [Historia de origen (MDA-2)](../README.md#historias-cargadas-en-jira).
 
 Como agente de soporte, quiero continuar la atención de un ticket abierto
-y consultar las respuestas en orden cronológico con autor y fecha.
+y consultar el historial en orden cronológico, con fecha para cada respuesta
+y autor para las respuestas nuevas.
 Como cliente, quiero consultar las respuestas visibles de mis tickets.
