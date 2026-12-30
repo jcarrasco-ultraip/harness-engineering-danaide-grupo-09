@@ -45,6 +45,21 @@ módulo de detección. La validación de T01 en PostgreSQL aislado pasó las 21
 pruebas de `tests/mda_6` y `tests/mda_4/test_deadlines.py` tras el ajuste
 de lint. La regresión completa pasó 402 pruebas y 2 subpruebas.
 
+Tras el merge `daa9774`, se adaptaron las pruebas a las
+[normas de pruebas](../../docs/testing.md). Las tres subpruebas de frontera
+comparten tickets y comparan ambos SLA con MDA-4. Los casos adicionales
+de R1–R3 distinguen el reloj de PostgreSQL con y sin candidatos, las señales
+de cierre, los eventos tardíos, las marcas previas y los tres escenarios
+de migración. En un contenedor descartable, sustituir `>` por `>=` en los
+cortes hizo fallar la igualdad exacta. Borrar la asignación al detectar
+hizo fallar la comparación de la fila completa de R4.
+
+| Ejecución en PostgreSQL aislado | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| `pytest -q tests/mda_6` | 9 | 3 | 4,44 s |
+| `pytest -q -n 1 tests/mda_6 tests/mda_4/test_deadlines.py` | 16 | 7 | 16,02 s |
+| `pytest -q -n 4 --dist=worksteal tests` | 359 | 56 | 73,61 s |
+
 ## T02 — Aplicar marcas y escalar
 
 - [ ] Probar primera respuesta sola, resolución sola y ambas juntas o en
