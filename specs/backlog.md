@@ -61,8 +61,10 @@ las fases y no determina su prioridad.
 ## Después de MDA-10 — Reportes para operaciones
 
 MDA-7 se divide en dos entregas para que operaciones pueda consultar la carga
-actual mientras se acuerda cómo medir el cumplimiento. Ambas consultas son
-exclusivas de operaciones y solo exponen datos agregados, sin descripciones.
+actual mientras se acuerda cómo medir el cumplimiento. MDA-11 implementa el segundo
+reporte de MDA-7 y conserva sus permisos según la [constitución](../constitution.md#seguridad-y-datos).
+Ambos reportes son exclusivos de operaciones y solo exponen datos agregados,
+sin descripciones.
 
 - [ ] **007 — MDA-7: Tickets abiertos por nivel.**
   [Historia original](../README.md#historias-cargadas-en-jira).
@@ -71,13 +73,11 @@ exclusivas de operaciones y solo exponen datos agregados, sin descripciones.
   para identificar dónde se concentra el trabajo pendiente.
 
 - [ ] **011 — MDA-11: Cumplimiento de SLA.**
-  [Historia de origen (MDA-7)](../README.md#historias-cargadas-en-jira).
-  Como integrante de operaciones, quiero consultar cantidades y porcentajes
-  de cumplimiento por período, separados para primera respuesta y resolución.
+  [Historia](#mda-11--cumplimiento-de-sla).
   Antes del spec, acordar qué fecha determina la inclusión, los denominadores,
   el tratamiento de tickets abiertos y SLA pendientes y qué mostrar sin datos.
-  Se propone usar el [cálculo de MDA-4](005-sla-por-prioridad/spec.md) para que
-  el resultado no dependa del último ciclo del verificador de MDA-6.
+  Se propone usar el cálculo de MDA-4 para evitar que el resultado
+  dependa del último ciclo del verificador de MDA-6.
 
 ## Después de MDA-11 — Atención de tickets
 
@@ -92,17 +92,15 @@ la gestión del responsable y las respuestas posteriores.
   que tanto el escalamiento manual como el automático quiten la asignación.
 
 - [ ] **012 — MDA-12: Respuestas posteriores e historial.**
-  [Historia de origen (MDA-2)](../README.md#historias-cargadas-en-jira).
-  Como agente de soporte, quiero continuar la atención de un ticket abierto
-  y consultar con el cliente el historial cronológico con autor y fecha.
+  [Historia](#mda-12--respuestas-posteriores-e-historial).
   Acordar quién puede responder según el nivel y la asignación, y qué puede
   ver cada rol. Preservar el aislamiento entre clientes y la primera
-  respuesta con su fecha de SLA según [MDA-8](008-primera-respuesta/spec.md).
+  respuesta con su fecha de SLA según MDA-8.
 
 - [ ] **003 — MDA-3: Reglas adicionales de cierre.**
   [Historia original](../README.md#historias-cargadas-en-jira).
-  Revisar con producto si [MDA-9](009-cierre-basico/spec.md) ya satisface
-  la historia. Acordar si hace falta motivo, respuesta previa, restricciones
+  Revisar con producto si MDA-9 ya satisface la historia. Acordar si
+  hace falta motivo, respuesta previa, restricciones
   por responsable o información de resolución visible para el cliente.
   Si el cierre básico alcanza, documentar la cobertura y acordar con el
   equipo cómo cerrar la historia sin duplicar funcionalidad.
@@ -110,7 +108,9 @@ la gestión del responsable y las respuestas posteriores.
 Al completar el tramo, validar el recorrido desde la creación y asignación
 hasta la primera respuesta, el vencimiento de resolución, el escalamiento
 automático sin responsable, la nueva asignación, la respuesta posterior
-y el cierre. Contrastar las fechas y marcas con ambos reportes.
+y el cierre. Verificar que el ticket cambie de nivel en el recuento de
+abiertos y deje de contarse al cerrar. Comprobar por separado el efecto
+de cada SLA en los agregados del período según las reglas de MDA-11.
 
 ## Mejoras propuestas, fuera del alcance acordado
 
@@ -158,3 +158,22 @@ Como cliente o agente de soporte, quiero ver las dos marcas de MDA-6 en el
 detalle y el listado y filtrar por cada una para identificar los tickets
 que requieren atención dentro de los que puedo consultar. El detalle mantiene
 el cumplimiento calculado por MDA-4. Los filtros usan las marcas ya registradas.
+
+## Historias propuestas para después de MDA-10
+
+MDA-11 y MDA-12 son claves locales propuestas para identificar estos recortes.
+
+### MDA-11 — Cumplimiento de SLA
+
+[Historia de origen (MDA-7)](../README.md#historias-cargadas-en-jira).
+
+Como integrante de operaciones, quiero consultar cantidades y porcentajes
+de cumplimiento por período, separados para primera respuesta y resolución.
+
+### MDA-12 — Respuestas posteriores e historial
+
+[Historia de origen (MDA-2)](../README.md#historias-cargadas-en-jira).
+
+Como agente de soporte, quiero continuar la atención de un ticket abierto
+y consultar las respuestas en orden cronológico con autor y fecha.
+Como cliente, quiero consultar las respuestas visibles de mis tickets.
