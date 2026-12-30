@@ -1,16 +1,24 @@
 """Ticket creation, detail, list, and their shared authorization policy."""
 
+import logging
+import re
 from collections import Counter
 from datetime import UTC, datetime
 from functools import partial
-import logging
-import re
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+)
 from sqlalchemy import Select, case, create_engine, func, select
 from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError
@@ -18,10 +26,10 @@ from sqlalchemy.exc import DBAPIError
 from app.auth import AuthenticatedIdentity, find_active_session_identity
 from app.catalogs import CATEGORY_NAMES, TICKET_PRIORITIES
 from app.database import get_database_url
-from app.http import INTERNAL_ERROR_CODE, coded_error_content as _coded_error_content
+from app.http import INTERNAL_ERROR_CODE
+from app.http import coded_error_content as _coded_error_content
 from app.models import Category, Client, Ticket
 from app.sla import SlaStatus, evaluate_sla
-
 
 logger = logging.getLogger(__name__)
 
@@ -588,17 +596,44 @@ _TICKET_SORT_COLUMNS = {
     ),
 }
 _TICKET_SORT_DIRECTIONS = ("asc", "desc")
-_TICKET_LIST_QUERY_PARAMETERS = frozenset(
-    {
-        "client_id",
-        "category",
-        "priority",
-        "created_from",
-        "created_to",
-        "sort_by",
-        "sort_direction",
-    }
-) | TicketListPagination.model_fields.keys()
+_TICKET_BREACH_COLUMNS = {
+    "first_response_breach_marked": Ticket.first_response_breach_marked,
+    "resolution_breach_marked": Ticket.resolution_breach_marked,
+}
+_TICKET_BREACH_VALUES = {"true": True, "false": False}
+_CLIENT_FILTER_ID = TypeAdapter(
+    Annotated[
+        int | None,
+        Field(gt=0, title="Client Id", description="Positive client ID written with decimal digits."),
+        BeforeValidator(_decimal_client_filter_id),
+    ]
+)
+
+
+class TicketListFilters(BaseModel):
+    category: str | None = Field(default=None, json_schema_extra={"enum": list(CATEGORY_NAMES)})
+    priority: str | None = Field(default=None, json_schema_extra={"enum": list(TICKET_PRIORITIES)})
+    created_from: str | None = Field(default=None, description=f"Inclusive start. {_DATE_FILTER_FORMAT}")
+    created_to: str | None = Field(default=None, description=f"Inclusive end. {_DATE_FILTER_FORMAT}")
+    sort_by: str = Field(
+        default="created_at",
+        description="Primary sort field. Ties are ordered by ascending ticket ID.",
+        json_schema_extra={"enum": list(_TICKET_SORT_COLUMNS)},
+    )
+    sort_direction: str = Field(
+        default="desc", json_schema_extra={"enum": list(_TICKET_SORT_DIRECTIONS)}
+    )
+
+
+_TICKET_LIST_QUERY_SCHEMAS = {
+    "client_id": _CLIENT_FILTER_ID.json_schema(),
+    **TicketListFilters.model_json_schema()["properties"],
+    **TicketListPagination.model_json_schema()["properties"],
+    **{
+        name: {"type": "string", "enum": list(_TICKET_BREACH_VALUES)}
+        for name in _TICKET_BREACH_COLUMNS
+    },
+}
 
 
 def _scope_ticket_query(statement: Select, identity: AuthenticatedIdentity) -> Select:
@@ -644,32 +679,52 @@ def _check_client_filter_with_invalid_query(
         engine.dispose()
 
 
-def _validate_ticket_list_query_parameters(request: Request, identity: TicketIdentity) -> None:
-    """Check each decoded name before FastAPI reads individual scalar values."""
+def _read_ticket_list_parameters(
+    request: Request, identity: AuthenticatedIdentity
+) -> tuple[dict[str, str], list[dict[str, object]], bool]:
+    """Keep only single occurrences for value validation."""
     occurrences = Counter(name for name, _ in request.query_params.multi_items())
+    has_mark_filter = any(name in occurrences for name in _TICKET_BREACH_COLUMNS)
+    values = {}
     errors = []
     for name, count in occurrences.items():
-        if name not in _TICKET_LIST_QUERY_PARAMETERS:
+        if name not in _TICKET_LIST_QUERY_SCHEMAS:
             errors.append(_query_field_error(name, "Unknown query parameter"))
         elif count > 1:
             errors.append(_query_field_error(name, "Query parameter may only occur once"))
+        else:
+            values[name] = request.query_params[name]
 
-    if not errors:
-        return
-    if occurrences["client_id"] == 1:
-        client_error = _check_client_filter_with_invalid_query(identity, request.query_params["client_id"])
-        if client_error is not None:
-            errors.append(client_error)
-    raise RequestValidationError(errors)
+    # Preserve the earlier shape-error handling for requests without mark filters.
+    if errors and not has_mark_filter:
+        if "client_id" in values:
+            client_error = _check_client_filter_with_invalid_query(identity, values["client_id"])
+            if client_error is not None:
+                errors.append(client_error)
+        raise RequestValidationError(errors)
+
+    return values, errors, has_mark_filter
+
+
+def _parse_ticket_list_client_id(value: str | None) -> tuple[int | None, list[dict[str, object]]]:
+    if value is None:
+        return None, []
+    try:
+        return _CLIENT_FILTER_ID.validate_python(value), []
+    except ValidationError as error:
+        return None, [
+            {**item, "loc": ("query", "client_id", *item["loc"])}
+            for item in error.errors(include_input=False, include_context=False, include_url=False)
+        ]
 
 
 def _parse_ticket_list_pagination(
-    request: Request,
+    parameters: dict[str, str],
 ) -> tuple[TicketListPagination | None, list[dict[str, object]]]:
     values = {
-        field: value
-        for field, value in request.query_params.items()
-        if field in TicketListPagination.model_fields
+        field: parameters[field]
+        for field in TicketListPagination.model_fields
+        if field in parameters
     }
     try:
         return TicketListPagination.model_validate(values), []
@@ -678,6 +733,21 @@ def _parse_ticket_list_pagination(
             {**item, "loc": ("query", *item["loc"])}
             for item in error.errors(include_input=False, include_context=False, include_url=False)
         ]
+
+
+def _apply_ticket_breach_filters(
+    statement: Select, parameters: dict[str, str]
+) -> tuple[Select, list[dict[str, object]]]:
+    errors = []
+    for name, column in _TICKET_BREACH_COLUMNS.items():
+        if name not in parameters:
+            continue
+        value = parameters[name]
+        if value in _TICKET_BREACH_VALUES:
+            statement = statement.where(column == _TICKET_BREACH_VALUES[value])
+        else:
+            errors.append(_query_field_error(name, "Breach mark must be true or false"))
+    return statement, errors
 
 
 def _apply_ticket_filters_and_order(
@@ -737,45 +807,29 @@ def _apply_ticket_filters_and_order(
 
 @router.get(
     "",
-    dependencies=[Depends(_validate_ticket_list_query_parameters)],
     responses={422: {"model": TicketCreationValidationError, "description": "Invalid ticket query parameters."}},
     openapi_extra={
         "parameters": [
-            {"name": name, "in": "query", "required": False, "schema": schema}
-            for name, schema in TicketListPagination.model_json_schema()["properties"].items()
+            {
+                "name": name,
+                "in": "query",
+                "required": False,
+                **(
+                    {"description": schema["description"]}
+                    if "description" in schema and name not in TicketListPagination.model_fields
+                    else {}
+                ),
+                "schema": schema,
+            }
+            for name, schema in _TICKET_LIST_QUERY_SCHEMAS.items()
         ],
     },
 )
-def list_tickets(
-    request: Request,
-    identity: TicketIdentity,
-    client_id: Annotated[
-        int | None,
-        Query(gt=0, description="Positive client ID written with decimal digits."),
-        BeforeValidator(_decimal_client_filter_id),
-    ] = None,
-    category: Annotated[str | None, Query(json_schema_extra={"enum": list(CATEGORY_NAMES)})] = None,
-    priority: Annotated[str | None, Query(json_schema_extra={"enum": list(TICKET_PRIORITIES)})] = None,
-    created_from: Annotated[
-        str | None,
-        Query(description=f"Inclusive start. {_DATE_FILTER_FORMAT}"),
-    ] = None,
-    created_to: Annotated[
-        str | None,
-        Query(description=f"Inclusive end. {_DATE_FILTER_FORMAT}"),
-    ] = None,
-    sort_by: Annotated[
-        str,
-        Query(
-            description="Primary sort field. Ties are ordered by ascending ticket ID.",
-            json_schema_extra={"enum": list(_TICKET_SORT_COLUMNS)},
-        ),
-    ] = "created_at",
-    sort_direction: Annotated[
-        str,
-        Query(json_schema_extra={"enum": list(_TICKET_SORT_DIRECTIONS)}),
-    ] = "desc",
-) -> TicketListResponse:
+def list_tickets(request: Request, identity: TicketIdentity) -> TicketListResponse:
+    parameters, shape_errors, has_mark_filter = _read_ticket_list_parameters(request, identity)
+    client_id, client_errors = _parse_ticket_list_client_id(parameters.get("client_id"))
+    if client_errors and not has_mark_filter:
+        raise RequestValidationError(client_errors)
     _require_client_filter_access(identity, client_id)
 
     statement = _scope_ticket_query(_TICKET_WITH_CATEGORY, identity)
@@ -791,17 +845,11 @@ def list_tickets(
             if identity.role == "support" and client_id is not None:
                 client_error = _list_client_reference_error(connection, client_id)
                 statement = statement.where(Ticket.client_id == client_id)
-            statement, filter_errors = _apply_ticket_filters_and_order(
-                statement,
-                category=category,
-                priority=priority,
-                created_from=created_from,
-                created_to=created_to,
-                sort_by=sort_by,
-                sort_direction=sort_direction,
-            )
-            pagination, pagination_errors = _parse_ticket_list_pagination(request)
-            errors = [*filter_errors, *pagination_errors]
+            statement, breach_errors = _apply_ticket_breach_filters(statement, parameters)
+            filters = TicketListFilters.model_validate(parameters)
+            statement, filter_errors = _apply_ticket_filters_and_order(statement, **filters.model_dump())
+            pagination, pagination_errors = _parse_ticket_list_pagination(parameters)
+            errors = [*shape_errors, *client_errors, *breach_errors, *filter_errors, *pagination_errors]
             if client_error is not None:
                 errors.insert(0, client_error)
             if errors:
