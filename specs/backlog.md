@@ -5,9 +5,10 @@ Se toma la primera casilla sin marcar del tramo activo y se prepara su spec ante
 de implementar. La casilla se marca en el PR de fase y el cierre se hace efectivo
 al integrarlo en `main`, según la [constitución](../constitution.md).
 
-Las historias se enlazan a su sección en el README.
+Las historias se enlazan al README, salvo las de la partición de MDA-6,
+que se describen en este backlog.
 
-## Tramo activo hasta MDA-6
+## Tramo activo hasta MDA-10
 
 - [x] **001 — MDA-1: Crear y consultar tickets.**
   [Historia](../README.md#historias-cargadas-en-jira) ·
@@ -44,15 +45,18 @@ Las historias se enlazan a su sección en el README.
   Calcular los vencimientos de primera respuesta y resolución por prioridad y
   determinar su cumplimiento con las fechas que registran las fases 008 y 009.
 
-- [ ] **006 — MDA-6: SLA vencido: marcar el ticket y escalarlo.**
-  [Historia](../README.md#historias-cargadas-en-jira).
-  Depende de MDA-1, MDA-4 y MDA-5. Detectar y marcar ambos tipos de vencimiento
-  y escalar según las reglas de MDA-5. MDA-4 y MDA-5 son independientes entre sí
-  y ambas deben estar integradas antes de MDA-6.
-  Antes del spec: definir frecuencia, tratamiento de ambos vencimientos, prevención
-  de escalados repetidos y comportamiento de tickets cerrados o en nivel 3.
+- [ ] **006 — MDA-6: Marcado y escalamiento automático.**
+  [Historia](#mda-6--marcado-y-escalamiento-automático).
+  Depende de MDA-1, MDA-4 y MDA-5 integradas. Registrar ambos incumplimientos
+  y escalar una sola vez por resolución vencida si el ticket está abierto
+  y por debajo del nivel 3. MDA-4 y MDA-5 son independientes entre sí.
 
-## Fases diferidas hasta después de MDA-6
+- [ ] **010 — MDA-10: Consulta y filtrado de incumplimientos.**
+  [Historia](#mda-10--consulta-y-filtrado-de-incumplimientos).
+  Depende de MDA-1 y MDA-6 integradas. Mostrar las marcas en el detalle y
+  el listado y filtrar por ellas con los permisos vigentes.
+
+## Fases diferidas hasta después de MDA-10
 
 - [ ] **002 — MDA-2: Asignar y responder tickets.**
   [Historia](../README.md#historias-cargadas-en-jira).
@@ -69,8 +73,42 @@ Las historias se enlazan a su sección en el README.
 
 - [ ] **007 — MDA-7: Reportes para operaciones.**
   [Historia](../README.md#historias-cargadas-en-jira).
-  Se difiere porque los reportes consumen los resultados del SLA y el escalamiento sin bloquear MDA-6.
+  Se difiere porque los reportes consumen los resultados del SLA y el escalamiento sin bloquear las fases activas.
   Entregar reportes de tickets abiertos por nivel y cumplimiento de SLA, accesibles
   a operaciones sin exponer descripciones.
   Antes del spec: definir período de consulta, población y cálculo de cumplimiento,
   y tratamiento de tickets todavía abiertos.
+
+## Trazabilidad de la división de MDA-6
+
+El borrador original reunía 19 criterios. La división separa el proceso
+que modifica tickets de las consultas que leen sus resultados. Así se puede
+verificar el escalamiento sin depender de cambios en la API.
+
+| Criterios del borrador | Destino | Comportamiento |
+| --- | --- | --- |
+| R1–R8 | MDA-6 R1–R8 | Detección, registro, escalamiento y concurrencia |
+| R18–R19 | MDA-6 R9–R10 | Recuperación y aplicación en el mismo ciclo |
+| R9 | MDA-10 R1 | Marcas en detalle y listado |
+| R10–R11 | MDA-10 R2–R3 | Filtros y validación |
+| R12–R17 | MDA-10 R4–R9 | Permisos y aislamiento |
+
+MDA-10 absorbe la antigua T04, incluida la prueba de integración del
+listado filtrado con el verificador.
+
+## Historias de la partición
+
+### MDA-6 — Marcado y escalamiento automático
+
+Como responsable de producto, quiero que los incumplimientos se registren
+aunque nadie consulte el ticket. Esta propuesta acota el alcance de la
+[historia original](https://github.com/deployr-ai/harness-engineering-danaide/issues/10).
+Se marcan ambos SLA. Solo la resolución incumplida genera un ascenso automático,
+una única vez y siempre que el ticket siga abierto en nivel 1 o 2.
+
+### MDA-10 — Consulta y filtrado de incumplimientos
+
+Como cliente o agente de soporte, quiero ver las dos marcas de MDA-6 en el
+detalle y el listado y filtrar por cada una para identificar los tickets
+que requieren atención dentro de los que puedo consultar. El detalle mantiene
+el cumplimiento calculado por MDA-4. Los filtros usan las marcas ya registradas.
