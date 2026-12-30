@@ -62,25 +62,63 @@ hizo fallar la comparación de la fila completa de R4.
 
 ## T02 — Aplicar marcas y escalar
 
-- [ ] Probar primera respuesta sola, resolución sola y ambas juntas o en
+- [x] Probar primera respuesta sola, resolución sola y ambas juntas o en
   ciclos distintos. Cubrir niveles 1, 2 y 3, con y sin asignación, cerrados
   y escalamiento manual previo. Comparar la fila completa antes y después.
-- [ ] Forzar un fallo antes de confirmar y repetir tras una confirmación
+- [x] Forzar un fallo antes de confirmar y repetir tras una confirmación
   cuyo resultado desconoce el verificador. Comprobar ausencia de resultados
   parciales. Hacer competir dos verificadores sobre el mismo ticket de nivel 1
   con resolución vencida. Exigir nivel final 2, una sola marca de resolución
   y asignación nula incluso al repetir después de reiniciar. Usar dos
   conexiones que ya hayan seleccionado el mismo candidato y verificar
   la espera real de la segunda mientras la primera tiene el bloqueo.
-- [ ] Usar conexiones independientes y esperas acotadas en PostgreSQL.
+- [x] Usar conexiones independientes y esperas acotadas en PostgreSQL.
   Comprobar bloqueo real con `pg_blocking_pids`. Probar ambos órdenes contra
   respuesta, cierre y escalamiento manual a nivel 2. Verificar el rechazo del
   agente que pierde permisos y el destino manual que ya no corresponde.
-- [ ] **R10.** Tras aplicar el resultado de una detección, comprobar desde
+- [x] **R10.** Tras aplicar el resultado de una detección, comprobar desde
   otra conexión que la marca y el cambio de nivel ya son visibles sin
   ejecutar una segunda detección.
-- [ ] Implementar la reevaluación bajo bloqueo y la actualización indivisible.
+- [x] Implementar la reevaluación bajo bloqueo y la actualización indivisible.
   Repetir las regresiones de MDA-4, MDA-5, MDA-8 y MDA-9.
+
+`apply_breaches(engine, ticket_id)` realiza un intento por transacción con
+`READ COMMITTED`, un límite de 5 s por espera de bloqueo y de 10 s por
+sentencia en PostgreSQL. Devuelve si confirmó alguna marca nueva. T03
+conservará el identificador ante errores de base y reintentará sobre la fila
+vigente sin otra detección. Una marca ya confirmada impide repetir el ascenso.
+
+Las 23 pruebas de `tests/mda_6/test_application.py` fallaron antes de
+implementar por la ausencia de `apply_breaches`. La prueba de reversión
+usó un disparador diferido para abortar la confirmación en PostgreSQL.
+La prueba de confirmación incierta cerró la conexión del controlador
+después de confirmar y reintentó el mismo identificador desde otro motor.
+La regresión en PostgreSQL aislado pasó 115 pruebas de MDA-4, MDA-5, MDA-6,
+MDA-8 y MDA-9, incluidas las 23 pruebas de T02.
+
+### T02 después de adaptar las pruebas a la [guía](../../docs/testing.md)
+
+Antes del ajuste, T02 pasó 24 pruebas en 14,40 s con `pytest -q -n 1`.
+Las subpruebas ahora comparten el catálogo y usan un
+ticket por variante. Se comparan las filas completas para detectar también
+cambios en otros tickets. Las operaciones de soporte usan `support_headers`.
+
+Los casos adicionales de R2–R5 distinguen plazos pendientes, eventos en el
+límite, cierres sin respuesta y ascensos desde ambos niveles, en uno o dos
+ciclos. R7 separa reversión, confirmación incierta, vencimiento durante el
+bloqueo y dos verificadores simultáneos. R8 conserva ambos órdenes para
+responder, cerrar y escalar. También distingue la respuesta en plazo de la
+tardía y el rechazo por nivel insuficiente del rechazo por destino ya alcanzado.
+
+En un contenedor descartable, ignorar `closed_at` al decidir el ascenso hizo
+fallar la comparación de filas de R6 en `closure-date-only`. Omitir la
+validación del nivel del agente hizo fallar el 403 de R8 en las tres rutas.
+
+| Ejecución en PostgreSQL aislado | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| `pytest -q -n 1 tests/mda_6/test_application.py` | 20 | 9 | 13,77 s |
+| `pytest -q -n 4 --dist=worksteal tests/mda_4 tests/mda_5 tests/mda_6 tests/mda_8 tests/mda_9` | 99 | 27 | 33,66 s |
+| `pytest -q -n 4 --dist=worksteal tests` | 382 | 62 | 80,07 s |
 
 ## T03 — Ejecutar y recuperar el verificador
 
