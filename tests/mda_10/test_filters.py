@@ -93,17 +93,23 @@ def test_r2_combines_mark_and_existing_filters_before_ordering_and_paging(marked
         RESOLUTION_MARK: "true",
         "client_id": "10001",
         "category": "Accesos",
-        "priority": "Alta",
         "created_from": "2026-02-11T12:00:00Z",
         "created_to": "2026-02-11T12:00:00Z",
         "sort_by": "priority",
         "sort_direction": "desc",
         "page_size": "1",
     }
-    for page, expected in enumerate(([ids["both-a"]], [ids["both-b"]], []), start=1):
+    # The urgent ticket has a higher ID and must come before the high-priority pair.
+    ordered_matches = ("both-other-priority", "both-a", "both-b")
+    expected_pages = [[ids[name]] for name in ordered_matches] + [[]]
+    for page, expected in enumerate(expected_pages, start=1):
         response = client.get("/tickets", headers=support, params={**params, "page": page})
 
-        _assert_page(response, expected, total=2, page=page, page_size=1)
+        _assert_page(response, expected, total=3, page=page, page_size=1)
+
+    response = client.get("/tickets", headers=support, params={**params, "priority": "Alta"})
+
+    _assert_page(response, [ids["both-a"]], total=2, page_size=1)
 
 
 def test_r2_count_and_page_use_the_same_read_only_snapshot_when_a_mark_changes(marked_tickets):
