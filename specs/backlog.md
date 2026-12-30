@@ -51,8 +51,8 @@ que se describen en este backlog.
   y escalar una sola vez por resolución vencida si el ticket está abierto
   y por debajo del nivel 3. MDA-4 y MDA-5 son independientes entre sí.
 
-- [ ] **010 — MDA-10: Consulta y filtrado de incumplimientos.**
-  [Historia](#mda-10--consulta-y-filtrado-de-incumplimientos).
+- [x] **010 — MDA-10: Consulta y filtrado de incumplimientos.**
+  [Historia](#mda-10--consulta-y-filtrado-de-incumplimientos) → [spec](010-consulta-incumplimientos/spec.md).
   Depende de MDA-1 y MDA-6 integradas. Mostrar las marcas en el detalle y
   el listado y filtrar por ellas con los permisos vigentes.
 

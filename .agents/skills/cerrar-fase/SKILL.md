@@ -13,6 +13,8 @@ description: Verifica la fase integrada, incluye el cierre del backlog en su PR 
    fase y revisar los pendientes en orden de dependencias. Si el equipo autorizó
    integrar, hacelo con los controles de ese skill. Frená si falta integrar
    alguna tarea o si el PR de fase todavía apunta a una base provisional.
+   Al cotejar la evidencia final, verificá que se cumpla la
+   [regla de mantenimiento de `tasks.md`](../../../AGENTS.md#mantenimiento-de-tasksmd).
 3. **Revisión.** Trabajá en la rama de fase actualizada y usá `$revisar-tareas` sobre el diff
    completo contra `main` del fork. Verificá cada criterio contra el contenido de
    sus tests. Si hay bloqueos, informalos y frená.

@@ -58,6 +58,21 @@ En Windows, preferí PowerShell 7 (`pwsh`). Si falta, usá comandos simples sin 
 Para los PRs, pasá `--repo <fork>` a los comandos `gh pr` y usá el fork de `origin`.
 Si falla el acceso, verificá la conexión y la sesión con `gh auth status --hostname github.com`.
 
+### Mantenimiento de `tasks.md`
+
+Usá `tasks.md` para mostrar el trabajo y el estado actual de la fase.
+
+- Conservá las tareas, dependencias, criterios de aceptación y casillas de cumplimiento.
+- Resumí la evidencia de cada tarea en un único párrafo de hasta 5 líneas.
+  Incluí el fallo esperado cuando corresponda, la validación final y el enlace al PR.
+- Al repetir una validación, reemplazá el resultado anterior por el vigente.
+  Evitá acumular un historial de ejecuciones.
+- Documentá en el PR los detalles de ejecución, fallos intermedios, reintentos,
+  conflictos de merge y justificaciones técnicas.
+- Registrá las decisiones de diseño en `plan.md`.
+
+Mantené el documento conciso en cada actualización.
+
 ## Qué no se toca
 
 - La constitución y el orden o tamaño de las fases requieren acuerdo del equipo.
