@@ -62,11 +62,11 @@ de fase con ambas tareas integradas.
   que el 403 tenga prioridad sobre el 422 y no exponga datos. Repetir
   `client_id` con el propio y el ajeno en ambos órdenes y una marca
   inválida. Exigir un 422 que identifique ambos campos.
-- [x] **Contrato y evidencia.** Verificar en OpenAPI que ambos parámetros
-  sean opcionales y admitan los textos `true` y `false`. En la base, R2 falló
-  con 422 por filtro desconocido. Con T02 pasaron 11 pruebas y 41 subpruebas
-  en 9,97 s. La suite completa pasó en PostgreSQL aislado con cuatro procesos
-  (405 pruebas y 110 subpruebas en 96,69 s). Ver [PR #56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56).
+- [x] **Contrato y evidencia.** OpenAPI documenta filtros opcionales con los textos
+  `true` y `false`. R2 falló en la base con 422 por filtro desconocido.
+  En PostgreSQL aislado pasaron 11 pruebas y 37 subpruebas en serie (5,65 s)
+  y la regresión de listado, paginación y worker con cuatro procesos
+  (135 pruebas y 22 subpruebas en 46,62 s). [PR #56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56).
 
 ## T03 — Verificar el flujo completo con MDA-6
 

@@ -4,10 +4,10 @@ import pytest
 from auth_helpers import insert_tickets, session_for, session_headers, ticket_rows
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from ticket_list_helpers import assert_invalid_query_shape
 
 from app.main import app
 from app.models import Client
-
 
 _BASE_TICKETS = (
     (10001, "Accesos", "Alta", 10),
@@ -88,26 +88,14 @@ def test_r20_ticket_list_filters_by_allowed_client_id(list_context, username: st
 
 @pytest.mark.parametrize("client_id", [10002, 99999, 2**63, pytest.param("9" * 5000, id="oversized-decimal")])
 def test_r20_ticket_list_denies_foreign_client_without_querying_tickets_or_clients(
-    auth_context, client_headers, client_id: int | str
+    auth_context, client_headers, list_sql_queries, client_id: int | str
 ) -> None:
     client, _ = auth_context
-    queries = []
-
-    def record_data_queries(_connection, _cursor, statement, *_args):
-        if "FROM tickets" in statement or "FROM clients" in statement:
-            queries.append(statement)
-
-    event.listen(Engine, "before_cursor_execute", record_data_queries)
-    try:
-        response = client.get(
-            "/tickets", headers=client_headers, params={"client_id": client_id}
-        )
-    finally:
-        event.remove(Engine, "before_cursor_execute", record_data_queries)
+    response = client.get("/tickets", headers=client_headers, params={"client_id": client_id})
 
     assert response.status_code == 403
     assert response.json() == {"detail": {"code": "forbidden"}}
-    assert queries == []
+    assert list_sql_queries == []
 
 
 @pytest.mark.parametrize("client_id", [99999, 2**63, pytest.param("9" * 5000, id="oversized-decimal")])
@@ -428,33 +416,6 @@ def test_r21_ticket_list_documents_sort_options_and_defaults() -> None:
         assert not parameter["required"]
         assert parameter["schema"]["enum"] == options
         assert parameter["schema"]["default"] == default
-
-
-@pytest.fixture
-def list_sql_queries():
-    queries = []
-
-    def record_list_queries(_connection, _cursor, statement, *_args):
-        if "FROM tickets" in statement or "FROM clients" in statement:
-            queries.append(statement)
-
-    event.listen(Engine, "before_cursor_execute", record_list_queries)
-    try:
-        yield queries
-    finally:
-        event.remove(Engine, "before_cursor_execute", record_list_queries)
-
-
-def assert_invalid_query_shape(response, invalid_fields, submitted_values) -> None:
-    assert response.status_code == 422
-    body = response.json()
-    assert set(body) == {"detail"}
-    assert len(body["detail"]) == len(invalid_fields)
-    assert {tuple(error["loc"]) for error in body["detail"]} == {
-        ("query", field) for field in invalid_fields
-    }
-    assert all(set(error) == {"type", "loc", "msg"} for error in body["detail"])
-    assert all(value not in response.text for value in submitted_values)
 
 
 @pytest.mark.parametrize(

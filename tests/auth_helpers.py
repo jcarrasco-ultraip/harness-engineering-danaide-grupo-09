@@ -1,8 +1,8 @@
 """Synthetic credentials and helpers shared by HTTP integration tests."""
 
+import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
-import secrets
 
 import httpx2
 from fastapi.testclient import TestClient
@@ -11,7 +11,6 @@ from sqlalchemy.engine import Engine, Row
 
 from app.auth import _hash_session_token
 from app.models import Category, Identity, Session, Ticket
-
 
 SYNTHETIC_PASSWORDS = {
     "MDA_SEED_PASSWORD_CLIENT_10001": "synthetic-client-10001-password",
@@ -53,11 +52,22 @@ def session_for(engine: Engine, username: str) -> dict[str, str]:
 
 def insert_tickets(engine: Engine, tickets: list[dict]) -> list[dict]:
     """Insert a batch and return the expected list items in input order."""
+    # Core takes the INSERT columns from the first row of a batch.
+    defaults = {
+        "status": "abierto",
+        "level": 1,
+        "assignee_id": None,
+        "closed_at": None,
+        "first_response_at": None,
+        "first_response_text": None,
+        "first_response_breach_marked": False,
+        "resolution_breach_marked": False,
+    }
     with engine.begin() as connection:
         categories = dict(connection.execute(select(Category.name, Category.id)).all())
         rows = []
         for ticket in tickets:
-            row = dict(ticket, receipt_acknowledged=True)
+            row = {**defaults, **ticket, "receipt_acknowledged": True}
             row["category_id"] = categories[row.pop("category")]
             rows.append(row)
         statement = Ticket.__table__.insert().returning(Ticket.id, sort_by_parameter_order=True)

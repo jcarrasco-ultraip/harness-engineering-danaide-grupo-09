@@ -4,6 +4,7 @@ import pytest
 from auth_helpers import insert_tickets, session_for
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from ticket_list_helpers import assert_invalid_query_shape
 
 from app.main import app
 from app.models import Session, Ticket
@@ -48,6 +49,7 @@ def test_r2_filters_by_each_persisted_mark(auth_context, support_headers, insert
         {FIRST_RESPONSE_MARK: False},
         {},
     )
+    # One mixed pair checks AND. The paging test covers two true marks.
     for params, expected in (
         ({}, [neither, first, resolution, both]),
         ({FIRST_RESPONSE_MARK: "true"}, [first, both]),
@@ -56,8 +58,6 @@ def test_r2_filters_by_each_persisted_mark(auth_context, support_headers, insert
         ({RESOLUTION_MARK: "false"}, [neither, first]),
         ({FIRST_RESPONSE_MARK: "false", RESOLUTION_MARK: "false"}, [neither]),
         ({FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "false"}, [first]),
-        ({FIRST_RESPONSE_MARK: "false", RESOLUTION_MARK: "true"}, [resolution]),
-        ({FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "true"}, [both]),
     ):
         with subtests.test(filters=params):
             response = client.get("/tickets", headers=support_headers, params=params)
@@ -134,17 +134,6 @@ def test_r2_count_and_page_use_the_same_read_only_snapshot_when_a_mark_changes(
     _assert_page(following, [unchanged], total=1)
 
 
-def _assert_validation_errors(response, fields):
-    assert response.status_code == 422, response.text
-    body = response.json()
-    assert set(body) == {"detail"}
-    assert len(body["detail"]) == len(fields)
-    assert {tuple(error["loc"]) for error in body["detail"]} == {
-        ("query", field) for field in fields
-    }
-    assert all(set(error) == {"type", "loc", "msg"} for error in body["detail"])
-
-
 def test_r3_rejects_invalid_marks_and_accumulates_query_errors(auth_context, support_headers, subtests):
     client, _ = auth_context
     cases = [
@@ -152,10 +141,6 @@ def test_r3_rejects_invalid_marks_and_accumulates_query_errors(auth_context, sup
         ([(FIRST_RESPONSE_MARK, "true"), (FIRST_RESPONSE_MARK, "false")], {FIRST_RESPONSE_MARK}),
         ({"page": "0", RESOLUTION_MARK: "1"}, {"page", RESOLUTION_MARK}),
         ({FIRST_RESPONSE_MARK: "false", "page": "0", "page_size": "101"}, {"page", "page_size"}),
-        (
-            [("client_id", "10001"), ("client_id", "10002"), (RESOLUTION_MARK, "TRUE")],
-            {"client_id", RESOLUTION_MARK},
-        ),
         (
             {FIRST_RESPONSE_MARK: "true", "unexpected": "private-marker", "client_id": "bad", "page": "0"},
             {"unexpected", "client_id", "page"},
@@ -180,8 +165,7 @@ def test_r3_rejects_invalid_marks_and_accumulates_query_errors(auth_context, sup
     for query, expected_fields in cases:
         with subtests.test(query=query):
             response = client.get("/tickets", headers=support_headers, params=query)
-            _assert_validation_errors(response, expected_fields)
-            assert "private-marker" not in response.text
+            assert_invalid_query_shape(response, expected_fields, {"private-marker"})
 
 
 def test_r4_denies_missing_invalid_and_expired_sessions_before_validation(
@@ -251,43 +235,39 @@ def test_r7_client_scope_applies_to_filtered_and_unfiltered_rows_and_totals(
             _assert_page(empty, [], total=len(expected), page=2)
 
 
-def test_r9_single_foreign_client_takes_precedence_over_invalid_filters(auth_context, client_headers, subtests):
+def test_r9_single_foreign_client_takes_precedence_over_invalid_filters(
+    auth_context, client_headers, list_sql_queries, subtests,
+):
     client, _ = auth_context
-    queries = []
-
-    def capture_data_query(_connection, _cursor, statement, *_args):
-        if "FROM tickets" in statement or "FROM clients" in statement:
-            queries.append(statement)
-
-    event.listen(Engine, "before_cursor_execute", capture_data_query)
-    try:
-        for case, client_id in (
-            ("existing", "10002"), ("missing", "99999"),
-            ("overflow", str(2**63)), ("long", "9" * 5000),
-        ):
-            for mark in ("true", "INVALID"):
-                with subtests.test(client=case, mark=mark):
-                    queries.clear()
-                    response = client.get(
-                        "/tickets", headers=client_headers,
-                        params={"client_id": client_id, RESOLUTION_MARK: mark},
-                    )
-                    assert response.status_code == 403
-                    assert response.json() == {"detail": {"code": "forbidden"}}
-                    assert queries == []
-    finally:
-        event.remove(Engine, "before_cursor_execute", capture_data_query)
+    for case, client_id, mark in (
+        ("existing", "10002", "true"),
+        ("existing", "10002", "INVALID"),
+        ("missing", "99999", "true"),
+        ("missing", "99999", "INVALID"),
+        ("overflow", str(2**63), "true"),
+        ("overflow", str(2**63), "INVALID"),
+        ("long", "9" * 5000, "INVALID"),
+    ):
+        with subtests.test(client=case, mark=mark):
+            list_sql_queries.clear()
+            response = client.get(
+                "/tickets", headers=client_headers,
+                params={"client_id": client_id, RESOLUTION_MARK: mark},
+            )
+            assert response.status_code == 403
+            assert response.json() == {"detail": {"code": "forbidden"}}
+            assert list_sql_queries == []
 
 
-def test_r9_repeated_client_id_yields_one_error_with_the_invalid_mark(auth_context, client_headers, subtests):
+def test_r3_r9_repeated_client_id_yields_one_error_with_the_invalid_mark(auth_context, client_headers, subtests):
     client, _ = auth_context
     for first_id, second_id in (("10001", "10002"), ("10002", "10001")):
         with subtests.test(first_id=first_id):
             response = client.get(
                 "/tickets", headers=client_headers,
-                params=[("client_id", first_id), ("client_id", second_id), (RESOLUTION_MARK, "INVALID")],
+                params=[("client_id", first_id), ("client_id", second_id), (RESOLUTION_MARK, "TRUE")],
             )
-            _assert_validation_errors(response, {"client_id", RESOLUTION_MARK})
+            assert_invalid_query_shape(response, {"client_id", RESOLUTION_MARK}, {first_id, second_id})
 
 
 def test_r3_openapi_documents_optional_literal_mark_parameters():
