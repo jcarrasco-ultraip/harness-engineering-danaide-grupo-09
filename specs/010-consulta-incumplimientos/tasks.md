@@ -63,16 +63,10 @@ de fase con ambas tareas integradas.
   `client_id` con el propio y el ajeno en ambos órdenes y una marca
   inválida. Exigir un 422 que identifique ambos campos.
 - [x] **Contrato y evidencia.** Verificar en OpenAPI que ambos parámetros
-  sean opcionales y admitan los textos `true` y `false`. Registrar el
-  fallo esperado, el resultado tras implementar y las regresiones de
-  validación, permisos y paginación, también sin filtros de marca.
-
-Evidencia en PostgreSQL aislado con Compose. Sobre la base, las pruebas de
-T02 dieron 7 fallos esperados y 6 aprobadas. Tras implementar, pasaron las
-261 pruebas de T02 y las regresiones de listado, paginación, detalle,
-autenticación, confidencialidad y MDA-6. OpenAPI conserva los 9 parámetros
-previos y agrega los 2 de marca. Pasaron Ruff con las reglas de CI y
-la validación de Compose.
+  sean opcionales y admitan los textos `true` y `false`. En la base, R2 falló
+  con 422 por filtro desconocido. Con T02 pasaron 11 pruebas y 41 subpruebas
+  en 9,97 s. La suite completa pasó en PostgreSQL aislado con cuatro procesos
+  (405 pruebas y 110 subpruebas en 96,69 s). Ver [PR #56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56).
 
 ## T03 — Verificar el flujo completo con MDA-6
 
