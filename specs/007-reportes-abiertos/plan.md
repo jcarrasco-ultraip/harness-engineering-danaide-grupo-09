@@ -5,21 +5,25 @@
 ## Base de integración
 
 El [PR de fase #59](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/59)
-parte provisionalmente de `replanning-post-mda-10` en `e0782fa`, cabecera
-del [PR #57](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/57).
-Las tareas apuntan a `MDA-7-reportes-abiertos` y pueden prepararse sobre esa
-base. El orden de integración a `main` sigue el
-[plan de MDA-10](../010-consulta-incumplimientos/plan.md#base-y-alcance).
+apunta a `main`. La rama conserva su origen en `replanning-post-mda-10`
+(`#57`, `e0782fa`). Esa dependencia sigue pendiente de integración.
+Las ramas se sincronizarán cuando corresponda al orden siguiente.
 
-1. Completar la división del backlog y cerrar MDA-6. Integrar las tareas
-   de MDA-10, verificar la fase y cerrarla mediante el
-   [PR #54](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/54).
-2. Sincronizar #57 con el `main` que incluya MDA-10, cambiar el destino del
-   PR a `main` e integrar la reorganización del backlog una vez revisada.
-3. Sincronizar MDA-7 con ese `main`, cambiar el destino de #59 a `main`
-   y confirmar que el diff contiene solo cambios de MDA-7. Repetir la suite
-   integrada, verificar el cierre e incluir la casilla marcada en #59 antes
-   del merge.
+1. Integrar T01, T02 y T03 de MDA-10 (#55 → #56 → #58), verificar el
+   cierre e integrar la fase mediante #54. MDA-6 y la división inicial
+   del backlog ya están integradas en `main`.
+2. Sincronizar #57 con el `main` que incluya MDA-10, cambiar su destino
+   a `main` e integrar la reorganización del backlog una vez revisada.
+3. Integrar las tareas de MDA-7 en `MDA-7-reportes-abiertos` en orden
+   T01 (#60) → T02 (#61), conservando la ascendencia con merge commits.
+   T02 contiene el commit `d578071` de T01 y un commit propio.
+4. Sincronizar MDA-7 con el `main` resultante y confirmar que el diff de
+   #59 contiene solo cambios de MDA-7. Revalidar sobre esa base, verificar
+   el cierre e incluir la casilla marcada antes del merge de #59.
+
+T01 cubre R1–R5. T02 cubre R6–R7 y la regresión integrada, incluido el
+worker real. Ambas tareas tienen implementación y CI aprobada en sus PRs.
+La validación de cierre corresponde al conjunto integrado sobre su base definitiva.
 
 ## Contrato HTTP y permisos (R1–R5)
 
