@@ -1,58 +1,33 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from auth_helpers import login_as
-from sqlalchemy import event, select
+from auth_helpers import insert_tickets, session_for
+from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
-from app.models import Category, Session, Ticket
+from app.models import Session, Ticket
 
 FIRST_RESPONSE_MARK = "first_response_breach_marked"
 RESOLUTION_MARK = "resolution_breach_marked"
-
-
-def _headers(client, username, password_name):
-    token = login_as(client, username, password_name)
-    return {"Authorization": f"Bearer {token}"}
+CREATED_AT = datetime(2026, 2, 11, 12, tzinfo=UTC)
 
 
 @pytest.fixture
-def marked_tickets(auth_context):
-    client, engine = auth_context
-    support = _headers(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    owner = _headers(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    early = datetime(2026, 2, 10, 12, tzinfo=UTC)
-    later = early + timedelta(days=1)
-    records = (
-        ("unmarked", 10001, "Accesos", "Alta", early, False, False),
-        ("first-only", 10001, "Accesos", "Alta", early, True, False),
-        ("resolution-only", 10001, "Accesos", "Alta", early, False, True),
-        ("both-earlier", 10001, "Accesos", "Alta", early, True, True),
-        ("both-a", 10001, "Accesos", "Alta", later, True, True),
-        ("both-b", 10001, "Accesos", "Alta", later, True, True),
-        ("both-other-category", 10001, "Conectividad", "Alta", later, True, True),
-        ("both-other-priority", 10001, "Accesos", "Urgente", later, True, True),
-        ("both-other-client", 10002, "Accesos", "Alta", later, True, True),
-    )
-    ids = {}
-    with engine.begin() as connection:
-        category_ids = dict(connection.execute(select(Category.name, Category.id)).all())
-        for name, client_id, category, priority, created_at, first_mark, resolution_mark in records:
-            ids[name] = connection.scalar(
-                Ticket.__table__.insert()
-                .values(
-                    client_id=client_id,
-                    category_id=category_ids[category],
-                    priority=priority,
-                    description=f"synthetic-breach-filter-{name}",
-                    created_at=created_at,
-                    level=3,
-                    first_response_breach_marked=first_mark,
-                    resolution_breach_marked=resolution_mark,
-                )
-                .returning(Ticket.id)
-            )
-    return client, engine, support, owner, ids
+def insert_marked_ids(seeded_auth_engine, valid_ticket_payload):
+    """Insert one batch per scenario and use only the IDs assigned by PostgreSQL."""
+    base = {
+        **valid_ticket_payload,
+        "created_at": CREATED_AT,
+        "level": 3,
+        FIRST_RESPONSE_MARK: True,
+        RESOLUTION_MARK: True,
+    }
+
+    def insert(*cases):
+        tickets = insert_tickets(seeded_auth_engine, [{**base, **case} for case in cases])
+        return [ticket["id"] for ticket in tickets]
+
+    return insert
 
 
 def _assert_page(response, expected_ids, *, total, page=1, page_size=20):
@@ -64,29 +39,44 @@ def _assert_page(response, expected_ids, *, total, page=1, page_size=20):
     assert body["page_size"] == page_size
 
 
-def test_r2_filters_by_each_persisted_mark(marked_tickets):
-    client, _engine, support, _owner, ids = marked_tickets
-    marked_both = tuple(name for name in ids if name.startswith("both-"))
-    for params, names in (
-        ({}, ids),
-        ({FIRST_RESPONSE_MARK: "true"}, ("first-only", *marked_both)),
-        ({FIRST_RESPONSE_MARK: "false"}, ("unmarked", "resolution-only")),
-        ({RESOLUTION_MARK: "true"}, ("resolution-only", *marked_both)),
-        ({RESOLUTION_MARK: "false"}, ("unmarked", "first-only")),
-        ({FIRST_RESPONSE_MARK: "false", RESOLUTION_MARK: "false"}, ("unmarked",)),
-        ({FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "false"}, ("first-only",)),
-        ({FIRST_RESPONSE_MARK: "false", RESOLUTION_MARK: "true"}, ("resolution-only",)),
-        ({FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "true"}, marked_both),
+def test_r2_filters_by_each_persisted_mark(auth_context, support_headers, insert_marked_ids, subtests):
+    client, _ = auth_context
+    neither, first, resolution, both = insert_marked_ids(
+        {FIRST_RESPONSE_MARK: False, RESOLUTION_MARK: False, "created_at": CREATED_AT + timedelta(days=1)},
+        {RESOLUTION_MARK: False},
+        {FIRST_RESPONSE_MARK: False},
+        {},
+    )
+    for params, expected in (
+        ({}, [neither, first, resolution, both]),
+        ({FIRST_RESPONSE_MARK: "true"}, [first, both]),
+        ({FIRST_RESPONSE_MARK: "false"}, [neither, resolution]),
+        ({RESOLUTION_MARK: "true"}, [resolution, both]),
+        ({RESOLUTION_MARK: "false"}, [neither, first]),
+        ({FIRST_RESPONSE_MARK: "false", RESOLUTION_MARK: "false"}, [neither]),
+        ({FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "false"}, [first]),
+        ({FIRST_RESPONSE_MARK: "false", RESOLUTION_MARK: "true"}, [resolution]),
+        ({FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "true"}, [both]),
     ):
-        response = client.get(
-            "/tickets", headers=support, params={"sort_direction": "asc", **params}
-        )
-
-        _assert_page(response, [ids[name] for name in names], total=len(names))
+        with subtests.test(filters=params):
+            response = client.get("/tickets", headers=support_headers, params=params)
+            _assert_page(response, expected, total=len(expected))
 
 
-def test_r2_combines_mark_and_existing_filters_before_ordering_and_paging(marked_tickets):
-    client, _engine, support, _owner, ids = marked_tickets
+def test_r2_combines_mark_and_existing_filters_before_ordering_and_paging(
+    auth_context, support_headers, insert_marked_ids, subtests,
+):
+    client, _ = auth_context
+    # Each extra row misses one predicate. The urgent ticket must precede both tied IDs.
+    high_a, high_b, urgent, *_ = insert_marked_ids(
+        {}, {}, {"priority": "Urgente"},
+        {"client_id": 10002},
+        {"category": "Conectividad"},
+        {"created_at": CREATED_AT - timedelta(seconds=1)},
+        {"created_at": CREATED_AT + timedelta(seconds=1)},
+        {FIRST_RESPONSE_MARK: False},
+        {RESOLUTION_MARK: False},
+    )
     params = {
         FIRST_RESPONSE_MARK: "true",
         RESOLUTION_MARK: "true",
@@ -98,21 +88,20 @@ def test_r2_combines_mark_and_existing_filters_before_ordering_and_paging(marked
         "sort_direction": "desc",
         "page_size": "1",
     }
-    # The urgent ticket has a higher ID and must come before the high-priority pair.
-    ordered_matches = ("both-other-priority", "both-a", "both-b")
-    expected_pages = [[ids[name]] for name in ordered_matches] + [[]]
-    for page, expected in enumerate(expected_pages, start=1):
-        response = client.get("/tickets", headers=support, params={**params, "page": page})
+    for page, expected in enumerate(([urgent], [high_a], [high_b], []), start=1):
+        with subtests.test(page=page):
+            response = client.get("/tickets", headers=support_headers, params={**params, "page": page})
+            _assert_page(response, expected, total=3, page=page, page_size=1)
 
-        _assert_page(response, expected, total=3, page=page, page_size=1)
-
-    response = client.get("/tickets", headers=support, params={**params, "priority": "Alta"})
-
-    _assert_page(response, [ids["both-a"]], total=2, page_size=1)
+    response = client.get("/tickets", headers=support_headers, params={**params, "priority": "Alta"})
+    _assert_page(response, [high_a], total=2, page_size=1)
 
 
-def test_r2_count_and_page_use_the_same_read_only_snapshot_when_a_mark_changes(marked_tickets):
-    client, engine, support, _owner, ids = marked_tickets
+def test_r2_count_and_page_use_the_same_read_only_snapshot_when_a_mark_changes(
+    auth_context, support_headers, insert_marked_ids,
+):
+    client, engine = auth_context
+    changed, unchanged = insert_marked_ids({RESOLUTION_MARK: False}, {RESOLUTION_MARK: False})
     reads = []
 
     def commit_mark_after_count(connection, _cursor, statement, *_args):
@@ -126,22 +115,22 @@ def test_r2_count_and_page_use_the_same_read_only_snapshot_when_a_mark_changes(m
             with engine.begin() as writer:
                 writer.execute(
                     Ticket.__table__.update()
-                    .where(Ticket.id == ids["unmarked"])
+                    .where(Ticket.id == changed)
                     .values(resolution_breach_marked=True)
                 )
 
     params = {RESOLUTION_MARK: "false", "sort_direction": "asc"}
     event.listen(Engine, "after_cursor_execute", commit_mark_after_count)
     try:
-        response = client.get("/tickets", headers=support, params=params)
+        response = client.get("/tickets", headers=support_headers, params=params)
     finally:
         event.remove(Engine, "after_cursor_execute", commit_mark_after_count)
 
-    _assert_page(response, [ids["unmarked"], ids["first-only"]], total=2)
+    _assert_page(response, [changed, unchanged], total=2)
     assert reads == [("repeatable read", "on"), ("repeatable read", "on")]
-    following = client.get("/tickets", headers=support, params=params)
+    following = client.get("/tickets", headers=support_headers, params=params)
 
-    _assert_page(following, [ids["first-only"]], total=1)
+    _assert_page(following, [unchanged], total=1)
 
 
 def _assert_validation_errors(response, fields):
@@ -155,9 +144,8 @@ def _assert_validation_errors(response, fields):
     assert all(set(error) == {"type", "loc", "msg"} for error in body["detail"])
 
 
-def test_r3_rejects_invalid_marks_and_accumulates_query_errors(auth_context):
-    client, _engine = auth_context
-    support = _headers(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
+def test_r3_rejects_invalid_marks_and_accumulates_query_errors(auth_context, support_headers, subtests):
+    client, _ = auth_context
     cases = [
         ([(RESOLUTION_MARK, "true"), (RESOLUTION_MARK, "true")], {RESOLUTION_MARK}),
         ([(FIRST_RESPONSE_MARK, "true"), (FIRST_RESPONSE_MARK, "false")], {FIRST_RESPONSE_MARK}),
@@ -189,79 +177,81 @@ def test_r3_rejects_invalid_marks_and_accumulates_query_errors(auth_context):
         ),
     ]
     for query, expected_fields in cases:
-        response = client.get("/tickets", headers=support, params=query)
+        with subtests.test(query=query):
+            response = client.get("/tickets", headers=support_headers, params=query)
+            _assert_validation_errors(response, expected_fields)
+            assert "private-marker" not in response.text
 
-        _assert_validation_errors(response, expected_fields)
-        assert "private-marker" not in response.text
 
-
-@pytest.mark.parametrize("credential", ["missing", "invalid", "expired", "operations"])
-def test_r4_r5_denies_access_before_validating_mark_filters(auth_context, credential):
+def test_r4_denies_missing_invalid_and_expired_sessions_before_validation(
+    auth_context, client_headers, subtests,
+):
     client, engine = auth_context
-    if credential == "operations":
-        headers = _headers(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
-    elif credential == "expired":
-        headers = _headers(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-        with engine.begin() as connection:
-            connection.execute(
-                Session.__table__.update().values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
-            )
-    elif credential == "invalid":
-        headers = {"Authorization": "Bearer nonexistent-synthetic-session"}
-    else:
-        headers = {}
+    with engine.begin() as connection:
+        connection.execute(Session.__table__.update().values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
 
+    for credential, headers in (
+        ("missing", {}),
+        ("invalid", {"Authorization": "Bearer nonexistent-synthetic-session"}),
+        ("expired", client_headers),
+    ):
+        for value in ("true", "INVALID"):
+            with subtests.test(credential=credential, mark=value):
+                response = client.get("/tickets", headers=headers, params={FIRST_RESPONSE_MARK: value})
+                assert response.status_code == 401
+                assert response.json() == {"detail": {"code": "authentication_required"}}
+                assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_r5_denies_operations_before_validating_mark_filters(auth_context, subtests):
+    client, engine = auth_context
+    headers = session_for(engine, "operaciones-demo")
     for value in ("true", "INVALID"):
-        response = client.get("/tickets", headers=headers, params={FIRST_RESPONSE_MARK: value})
-
-        if credential == "operations":
+        with subtests.test(mark=value):
+            response = client.get("/tickets", headers=headers, params={FIRST_RESPONSE_MARK: value})
             assert response.status_code == 403
             assert response.json() == {"detail": {"code": "forbidden"}}
-        else:
-            assert response.status_code == 401
-            assert response.json() == {"detail": {"code": "authentication_required"}}
-            assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-def test_r6_level_one_support_lists_level_three_tickets_of_both_clients(marked_tickets):
-    client, _engine, support, _owner, ids = marked_tickets
-    params = {FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "true", "sort_direction": "asc"}
-    global_response = client.get("/tickets", headers=support, params=params)
-    client_response = client.get(
-        "/tickets", headers=support, params={**params, "client_id": "10002"}
+def test_r6_level_one_support_lists_level_three_tickets_of_both_clients(
+    auth_context, support_headers, insert_marked_ids,
+):
+    client, _ = auth_context
+    first, other, _excluded = insert_marked_ids(
+        {}, {"client_id": 10002}, {"client_id": 10002, RESOLUTION_MARK: False},
     )
-
-    both = [ticket_id for name, ticket_id in ids.items() if name.startswith("both-")]
-    _assert_page(global_response, both, total=len(both))
-    assert {(item["client_id"], item["level"]) for item in global_response.json()["items"]} == {
-        (10001, 3), (10002, 3)
-    }
-    _assert_page(client_response, [ids["both-other-client"]], total=1)
-
-
-def test_r7_client_scope_applies_to_filtered_and_unfiltered_rows_and_totals(marked_tickets):
-    client, _engine, _support, owner, ids = marked_tickets
-    own_ids = [ticket_id for name, ticket_id in ids.items() if name != "both-other-client"]
-    both_ids = [
-        ticket_id for name, ticket_id in ids.items()
-        if name.startswith("both-") and name != "both-other-client"
+    params = {FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "true"}
+    global_response = client.get("/tickets", headers=support_headers, params=params)
+    _assert_page(global_response, [first, other], total=2)
+    assert [(item["client_id"], item["level"]) for item in global_response.json()["items"]] == [
+        (10001, 3), (10002, 3),
     ]
-    for filters, expected in (
-        ({}, own_ids),
-        ({FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "true"}, both_ids),
+
+    filtered = client.get("/tickets", headers=support_headers, params={**params, "client_id": "10002"})
+    _assert_page(filtered, [other], total=1)
+
+
+def test_r7_client_scope_applies_to_filtered_and_unfiltered_rows_and_totals(
+    auth_context, client_headers, insert_marked_ids, subtests,
+):
+    client, _ = auth_context
+    own, unmarked, _foreign = insert_marked_ids(
+        {}, {FIRST_RESPONSE_MARK: False, RESOLUTION_MARK: False}, {"client_id": 10002},
+    )
+    for params, expected in (
+        ({}, [own, unmarked]),
+        ({FIRST_RESPONSE_MARK: "true", RESOLUTION_MARK: "true"}, [own]),
     ):
-        params = {"sort_direction": "asc", **filters}
-        response = client.get("/tickets", headers=owner, params=params)
-        empty = client.get("/tickets", headers=owner, params={**params, "page": "2"})
+        with subtests.test(filters=params):
+            response = client.get("/tickets", headers=client_headers, params=params)
+            _assert_page(response, expected, total=len(expected))
+            assert all(item["client_id"] == 10001 for item in response.json()["items"])
+            empty = client.get("/tickets", headers=client_headers, params={**params, "page": 2})
+            _assert_page(empty, [], total=len(expected), page=2)
 
-        _assert_page(response, expected, total=len(expected))
-        assert all(item["client_id"] == 10001 for item in response.json()["items"])
-        _assert_page(empty, [], total=len(expected), page=2)
 
-
-def test_r9_single_foreign_client_takes_precedence_over_invalid_filters(auth_context):
-    client, _engine = auth_context
-    owner = _headers(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
+def test_r9_single_foreign_client_takes_precedence_over_invalid_filters(auth_context, client_headers, subtests):
+    client, _ = auth_context
     queries = []
 
     def capture_data_query(_connection, _cursor, statement, *_args):
@@ -270,27 +260,30 @@ def test_r9_single_foreign_client_takes_precedence_over_invalid_filters(auth_con
 
     event.listen(Engine, "before_cursor_execute", capture_data_query)
     try:
-        for client_id in ("10002", "99999", str(2**63), "9" * 5000):
+        for case, client_id in (
+            ("existing", "10002"), ("missing", "99999"),
+            ("overflow", str(2**63)), ("long", "9" * 5000),
+        ):
             for mark in ("true", "INVALID"):
-                response = client.get(
-                    "/tickets", headers=owner,
-                    params={"client_id": client_id, RESOLUTION_MARK: mark},
-                )
-
-                assert response.status_code == 403
-                assert response.json() == {"detail": {"code": "forbidden"}}
+                with subtests.test(client=case, mark=mark):
+                    queries.clear()
+                    response = client.get(
+                        "/tickets", headers=client_headers,
+                        params={"client_id": client_id, RESOLUTION_MARK: mark},
+                    )
+                    assert response.status_code == 403
+                    assert response.json() == {"detail": {"code": "forbidden"}}
+                    assert queries == []
     finally:
         event.remove(Engine, "before_cursor_execute", capture_data_query)
-    assert queries == []
 
 
-def test_r9_repeated_client_id_yields_one_error_with_the_invalid_mark(auth_context):
-    client, _engine = auth_context
-    owner = _headers(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
+def test_r9_repeated_client_id_yields_one_error_with_the_invalid_mark(auth_context, client_headers, subtests):
+    client, _ = auth_context
     for first_id, second_id in (("10001", "10002"), ("10002", "10001")):
-        response = client.get(
-            "/tickets", headers=owner,
-            params=[("client_id", first_id), ("client_id", second_id), (RESOLUTION_MARK, "INVALID")],
-        )
-
-        _assert_validation_errors(response, {"client_id", RESOLUTION_MARK})
+        with subtests.test(first_id=first_id):
+            response = client.get(
+                "/tickets", headers=client_headers,
+                params=[("client_id", first_id), ("client_id", second_id), (RESOLUTION_MARK, "INVALID")],
+            )
+            _assert_validation_errors(response, {"client_id", RESOLUTION_MARK})

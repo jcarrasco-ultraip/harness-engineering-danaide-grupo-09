@@ -31,12 +31,11 @@ de fase con ambas tareas integradas.
   `sla` en el detalle y el contrato del alta. Actualizar las comparaciones
   completas de detalle, listado, paginación y reinicio, incluidas las
   expectativas afectadas de MDA-4, MDA-5, MDA-8 y MDA-9.
-- [x] **Evidencia.** Registrar el fallo esperado de las pruebas nuevas
-  antes del cambio, el resultado tras implementar y la regresión de los
-  contratos afectados.
-  Con las pruebas nuevas sobre `5cf78c0`, fallaron 3 por la ausencia de las
-  marcas en el detalle o en OpenAPI y pasaron 5. Con el cambio, pasaron los
-  8 casos nuevos y 256 de regresión sobre PostgreSQL aislado.
+- [x] **Evidencia.** Antes de implementar T01, tres pruebas fallaron por
+  la ausencia de las marcas en el detalle o en OpenAPI. Las pruebas de T01
+  cubren R1, R4, R5, R6 y R8. En `adb068c`, la suite completa pasó en
+  PostgreSQL aislado con cuatro procesos (399 pruebas y 79 subpruebas en
+  95,61 s). Ver [PR #55](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/55).
 
 ## T02 — Filtrar el listado autorizado
 
@@ -66,16 +65,10 @@ de fase con ambas tareas integradas.
   `client_id` con el propio y el ajeno en ambos órdenes y una marca
   inválida. Exigir un 422 que identifique ambos campos.
 - [x] **Contrato y evidencia.** Verificar en OpenAPI que ambos parámetros
-  sean opcionales y admitan los textos `true` y `false`. Registrar el
-  fallo esperado, el resultado tras implementar y las regresiones de
-  validación, permisos y paginación, también sin filtros de marca.
-
-Evidencia en PostgreSQL aislado con Compose. Sobre la base, las pruebas de
-T02 dieron 7 fallos esperados y 6 aprobadas. Tras implementar, pasaron las
-261 pruebas de T02 y las regresiones de listado, paginación, detalle,
-autenticación, confidencialidad y MDA-6. OpenAPI conserva los 9 parámetros
-previos y agrega los 2 de marca. Pasaron Ruff con las reglas de CI y
-la validación de Compose.
+  sean opcionales y admitan los textos `true` y `false`. En la base, R2 falló
+  con 422 por filtro desconocido. Con T02 pasaron 11 pruebas y 41 subpruebas
+  en 9,97 s. La suite completa pasó en PostgreSQL aislado con cuatro procesos
+  (405 pruebas y 110 subpruebas en 96,69 s). Ver [PR #56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56).
 
 ## T03 — Verificar el flujo completo con MDA-6
 
@@ -100,32 +93,11 @@ la validación de Compose.
 - [x] **Contrato y documentación.** Comprobar juntos los esquemas de
   respuesta de T01 y los parámetros de T02 en OpenAPI. Documentar en el
   README ejemplos de consulta con las marcas.
-- [x] **Evidencia.** Registrar el resultado inicial de la prueba sobre
-  T01 y T02 integradas. Si ya pasa, conservar ese resultado sin provocar
-  un fallo artificial, como en [MDA-9](../009-cierre-basico/tasks.md).
-  Adjuntar la comprobación de los dos ciclos y la suite completa.
-
-### Evidencia de T03
-
-- Base local `f3a59f8` con los commits publicados de T01 (`cdecd05`,
-  [#55](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/55))
-  y T02 (`ded3782`,
-  [#56](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/56)).
-  La primera ejecución de la
-  [prueba de integración](../../tests/mda_10/test_worker_flow.py) y del
-  [contrato conjunto de OpenAPI](../../tests/mda_10/test_marks.py) sobre esa
-  base dio **2 pruebas aprobadas**.
-- La CLI real confirmó dos tickets en el primer ciclo, con dos marcas de
-  primera respuesta y dos de resolución. En el segundo confirmó cero
-  cambios y ambos conservaron el nivel 2 y la asignación nula. PostgreSQL
-  confirmó el estado del segundo ticket antes de su primera consulta HTTP.
-  Soporte vio ambos tickets tras el marcado y cada cliente mantuvo sus
-  filas y totales propios en ambos filtros.
-- Suite completa con PostgreSQL limpio, proyecto Compose `mesa-mda10-t03`
-  y perfil `test`. **463 pruebas y 2 subpruebas aprobadas**.
-- Compose y Ruff con las reglas de CI aprobaron. El comando general de
-  Ruff con la versión local 0.17.8 arrojó los mismos 32 hallazgos que en
-  la base integrada. Ruff sobre `tests/mda_10` aprobó.
+- [x] **Evidencia.** La integración y el contrato de OpenAPI pasaron desde
+  la primera ejecución. La CLI marcó y escaló dos tickets en el primer ciclo
+  y el segundo conservó ambas filas intactas. MDA-10 pasó 16 pruebas y 60
+  subpruebas en 28,82 s. La suite completa pasó en PostgreSQL aislado con cuatro
+  procesos (410 pruebas y 129 subpruebas en 104,22 s). Ver [PR #58](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/58).
 
 ## Evidencia y entrega
 
