@@ -1,11 +1,11 @@
 # MDA-10 — Consulta y filtrado de incumplimientos
 
-**Historia de origen:** [MDA-10 en el backlog](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/blob/8ca0207138f82463d26d52086854d0a379fe5532/specs/backlog.md#mda-10--consulta-y-filtrado-de-incumplimientos).
+**Historia de origen:** [MDA-10 en el backlog](../backlog.md#mda-10--consulta-y-filtrado-de-incumplimientos).
 
 ## Contexto
 
 [MDA-4](../005-sla-por-prioridad/spec.md) calcula el cumplimiento de cada SLA
-al consultar el detalle. [MDA-6](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/blob/8ca0207138f82463d26d52086854d0a379fe5532/specs/006-sla-vencido/spec.md) registra las
+al consultar el detalle. [MDA-6](../006-sla-vencido/spec.md) registra las
 marcas de incumplimiento al verificar los tickets. Consultar o filtrar
 un ticket no modifica sus marcas, su nivel ni su asignación.
 
@@ -98,4 +98,4 @@ Para soporte, un `client_id` inexistente se incluye entre los errores del
 ## Preguntas abiertas
 
 No quedan dudas funcionales en el alcance recuperado de la
-[división de MDA-6](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/blob/8ca0207138f82463d26d52086854d0a379fe5532/specs/backlog.md#trazabilidad-de-la-división-de-mda-6).
+[división de MDA-6](../backlog.md#trazabilidad-de-la-división-de-mda-6).

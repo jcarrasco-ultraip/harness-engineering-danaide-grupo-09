@@ -29,12 +29,12 @@ que se describen en este backlog.
   Integrada mediante el [PR #26](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/26)
   el 28 de diciembre de 2026.
 
-- [ ] **009 — MDA-9: Cierre básico para el SLA de resolución.**
-  [Historia](../README.md#mda-9--cierre-básico-para-el-sla-de-resolución).
+- [x] **009 — MDA-9: Cierre básico para el SLA de resolución.**
+  [Historia](../README.md#mda-9--cierre-básico-para-el-sla-de-resolución) → [spec](009-cierre-basico/spec.md).
   Recorte de MDA-3. Permitir que soporte cierre un ticket abierto y registre la
   fecha de cierre como fecha de resolución para el SLA.
-  Antes del spec: definir qué agentes pueden cerrar el ticket y validar la
-  transición de abierto a cerrado.
+  Integrada en la rama de fase de MDA-5 desde `MDA-9-cierre-basico` (`8bfac03`).
+  El merge a `main` se sigue en el [PR #36](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/36).
 
 - [x] **004 — MDA-5: Escalar de nivel (1, 2 y 3).**
   [Historia](../README.md#historias-cargadas-en-jira) → [spec](004-escalamiento-manual/spec.md).
@@ -52,7 +52,7 @@ que se describen en este backlog.
   y por debajo del nivel 3. MDA-4 y MDA-5 son independientes entre sí.
 
 - [ ] **010 — MDA-10: Consulta y filtrado de incumplimientos.**
-  [Historia](#mda-10--consulta-y-filtrado-de-incumplimientos).
+  [Historia](#mda-10--consulta-y-filtrado-de-incumplimientos) → [spec](010-consulta-incumplimientos/spec.md).
   Depende de MDA-1 y MDA-6 integradas. Mostrar las marcas en el detalle y
   el listado y filtrar por ellas con los permisos vigentes.
 
