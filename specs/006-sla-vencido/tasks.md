@@ -96,6 +96,30 @@ después de confirmar y reintentó el mismo identificador desde otro motor.
 La regresión en PostgreSQL aislado pasó 115 pruebas de MDA-4, MDA-5, MDA-6,
 MDA-8 y MDA-9, incluidas las 23 pruebas de T02.
 
+### T02 después de adaptar las pruebas a la [guía](../../docs/testing.md)
+
+Antes del ajuste, T02 pasó 24 pruebas en 14,40 s con `pytest -q -n 1`.
+Las subpruebas ahora comparten el catálogo y usan un
+ticket por variante. Se comparan las filas completas para detectar también
+cambios en otros tickets. Las operaciones de soporte usan `support_headers`.
+
+Los casos adicionales de R2–R5 distinguen plazos pendientes, eventos en el
+límite, cierres sin respuesta y ascensos desde ambos niveles, en uno o dos
+ciclos. R7 separa reversión, confirmación incierta, vencimiento durante el
+bloqueo y dos verificadores simultáneos. R8 conserva ambos órdenes para
+responder, cerrar y escalar. También distingue la respuesta en plazo de la
+tardía y el rechazo por nivel insuficiente del rechazo por destino ya alcanzado.
+
+En un contenedor descartable, ignorar `closed_at` al decidir el ascenso hizo
+fallar la comparación de filas de R6 en `closure-date-only`. Omitir la
+validación del nivel del agente hizo fallar el 403 de R8 en las tres rutas.
+
+| Ejecución en PostgreSQL aislado | Pruebas aprobadas | Subpruebas aprobadas | Tiempo |
+| --- | ---: | ---: | ---: |
+| `pytest -q -n 1 tests/mda_6/test_application.py` | 20 | 9 | 13,77 s |
+| `pytest -q -n 4 --dist=worksteal tests/mda_4 tests/mda_5 tests/mda_6 tests/mda_8 tests/mda_9` | 99 | 27 | 33,66 s |
+| `pytest -q -n 4 --dist=worksteal tests` | 382 | 62 | 80,07 s |
+
 ## T03 — Ejecutar y recuperar el verificador
 
 - [x] **Aceptación de R1.** Con reloj controlado y sin tráfico, provocar
