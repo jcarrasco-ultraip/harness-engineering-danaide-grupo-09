@@ -23,6 +23,8 @@ devolvé los hallazgos sin mergear.
    asignados y la evidencia de fallo, éxito y regresión. Si solo se prepara el
    spec, verificá alcance, preguntas abiertas y criterios testeables con una
    obligación EARS cada uno. Con más de 12 criterios, proponé dividir la fase.
+   Comprobá que la evidencia de las tareas revisadas cumpla la
+   [regla de mantenimiento de `tasks.md`](../../../AGENTS.md#mantenimiento-de-tasksmd).
    Si hay implementación, leé los tests `test_r<n>_...` y comprobá qué verifican.
    Señalá desvíos de alcance, versiones dudosas, secretos, datos reales y logs sensibles.
 4. **Integración autorizada.** Mergeá de a un PR de tarea hacia la rama de fase.
