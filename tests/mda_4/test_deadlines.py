@@ -3,35 +3,38 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from alembic import command
 from alembic.config import Config
-from auth_helpers import login_as
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 
-@pytest.mark.parametrize(
-    ("priority", "first_response_minutes", "resolution_hours"),
-    [("Urgente", 15, 4), ("Alta", 60, 8), ("Media", 240, 24), ("Baja", 480, 72)],
-)
-def test_r1_ticket_creation_persists_both_deadlines(
-    auth_context, valid_ticket_payload, priority, first_response_minutes, resolution_hours,
-):
-    client, engine = auth_context
-    token = login_as(client, "cliente-10001", "MDA_SEED_PASSWORD_CLIENT_10001")
-    response = client.post(
-        "/tickets",
-        headers={"Authorization": f"Bearer {token}"},
-        json={**valid_ticket_payload, "priority": priority},
-    )
-    assert response.status_code == 201
-    with engine.connect() as connection:
-        row = connection.execute(
-            text("SELECT * FROM tickets WHERE id = :id"), {"id": response.json()["id"]}
-        ).mappings().one()
+EXPECTED_DEADLINES = {
+    "Urgente": (timedelta(minutes=15), timedelta(hours=4)),
+    "Alta": (timedelta(hours=1), timedelta(hours=8)),
+    "Media": (timedelta(hours=4), timedelta(hours=24)),
+    "Baja": (timedelta(hours=8), timedelta(hours=72)),
+}
 
-    created_at = datetime.fromisoformat(response.json()["created_at"])
-    assert row["created_at"] == created_at
-    assert row["first_response_due_at"] == created_at + timedelta(minutes=first_response_minutes)
-    assert row["resolution_due_at"] == created_at + timedelta(hours=resolution_hours)
+
+def test_r1_ticket_creation_persists_both_deadlines(auth_context, client_headers, valid_ticket_payload, subtests):
+    client, engine = auth_context
+    for priority, (first_response, resolution) in EXPECTED_DEADLINES.items():
+        with subtests.test(priority=priority):
+            response = client.post(
+                "/tickets",
+                headers=client_headers,
+                json={**valid_ticket_payload, "priority": priority},
+            )
+            assert response.status_code == 201
+            ticket = response.json()
+            with engine.connect() as connection:
+                row = connection.execute(
+                    text("SELECT * FROM tickets WHERE id = :id"), {"id": ticket["id"]}
+                ).mappings().one()
+
+            created_at = datetime.fromisoformat(ticket["created_at"])
+            assert row["created_at"] == created_at
+            assert row["first_response_due_at"] == created_at + first_response
+            assert row["resolution_due_at"] == created_at + resolution
 
 
 @pytest.mark.parametrize(
@@ -47,23 +50,22 @@ def test_r1_ticket_creation_persists_both_deadlines(
     ids=["weekend", "spring-forward", "fall-back"],
 )
 def test_r1_insert_uses_elapsed_time(
-    isolated_engine, priority, created_utc, first_response_utc, resolution_utc,
+    db_connection, priority, created_utc, first_response_utc, resolution_utc,
 ):
-    with isolated_engine.begin() as connection:
-        connection.exec_driver_sql("SET LOCAL TIME ZONE 'America/New_York'")
-        category_id = _insert_catalog(connection)
-        row = connection.execute(
-            text("""
-                INSERT INTO tickets (client_id, category_id, priority, description, created_at)
-                VALUES (10001, :category_id, :priority, 'Solicitud sintética', :created_at)
-                RETURNING *
-            """),
-            {
-                "category_id": category_id,
-                "priority": priority,
-                "created_at": datetime.fromisoformat(created_utc).replace(tzinfo=UTC),
-            },
-        ).mappings().one()
+    db_connection.exec_driver_sql("SET LOCAL TIME ZONE 'America/New_York'")
+    category_id = _insert_catalog(db_connection)
+    row = db_connection.execute(
+        text("""
+            INSERT INTO tickets (client_id, category_id, priority, description, created_at)
+            VALUES (10001, :category_id, :priority, 'Solicitud sintética', :created_at)
+            RETURNING *
+        """),
+        {
+            "category_id": category_id,
+            "priority": priority,
+            "created_at": datetime.fromisoformat(created_utc).replace(tzinfo=UTC),
+        },
+    ).mappings().one()
 
     assert row["first_response_due_at"] == datetime.fromisoformat(first_response_utc).replace(tzinfo=UTC)
     assert row["resolution_due_at"] == datetime.fromisoformat(resolution_utc).replace(tzinfo=UTC)
@@ -103,15 +105,9 @@ def test_r2_migration_backfills_existing_deadlines_and_preserves_rows(fresh_data
                     "closed_at": datetime(2026, 12, 25, 22, 10, tzinfo=UTC),
                 },
             ).mappings().all()
-        expected_deadlines = {
-            "Urgente": (timedelta(minutes=15), timedelta(hours=4)),
-            "Alta": (timedelta(hours=1), timedelta(hours=8)),
-            "Media": (timedelta(hours=4), timedelta(hours=24)),
-            "Baja": (timedelta(hours=8), timedelta(hours=72)),
-        }
         expected = []
         for row in original:
-            first_response, resolution = expected_deadlines[row["priority"]]
+            first_response, resolution = EXPECTED_DEADLINES[row["priority"]]
             expected.append({
                 **row,
                 "first_response_due_at": row["created_at"] + first_response,
@@ -137,11 +133,9 @@ def test_r2_migration_upgrades_empty_database(fresh_migrated_engine):
         ).all() == []
 
 
-def test_r3_ticket_updates_preserve_both_deadlines(auth_context, valid_ticket_payload):
+def test_r3_ticket_updates_preserve_both_deadlines(auth_context, support_headers, valid_ticket_payload):
     client, engine = auth_context
-    token = login_as(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
-    headers = {"Authorization": f"Bearer {token}"}
-    response = client.post("/tickets", headers=headers, json=valid_ticket_payload)
+    response = client.post("/tickets", headers=support_headers, json=valid_ticket_payload)
     assert response.status_code == 201
     ticket_id = response.json()["id"]
 

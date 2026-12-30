@@ -71,32 +71,31 @@ def test_initial_migration_creates_foreign_keys_and_unique_constraints(
     }
 
 
-def test_r10_r11_ticket_defaults_are_generated_by_postgres(isolated_engine) -> None:
-    with isolated_engine.begin() as connection:
-        connection.execute(Client.__table__.insert().values(id=10001))
-        category_id = connection.execute(
-            Category.__table__
-            .insert()
-            .values(name="Accesos")
-            .returning(Category.id)
-        ).scalar_one()
-        ticket = connection.execute(
-            Ticket.__table__
-            .insert()
-            .values(
-                client_id=10001,
-                category_id=category_id,
-                priority="Media",
-                description="Solicitud sintética para el test de esquema.",
-            )
-            .returning(
-                Ticket.id,
-                Ticket.created_at,
-                Ticket.status,
-                Ticket.assignee_id,
-                Ticket.level,
-            )
-        ).mappings().one()
+def test_r10_r11_ticket_defaults_are_generated_by_postgres(db_connection) -> None:
+    db_connection.execute(Client.__table__.insert().values(id=10001))
+    category_id = db_connection.execute(
+        Category.__table__
+        .insert()
+        .values(name="Accesos")
+        .returning(Category.id)
+    ).scalar_one()
+    ticket = db_connection.execute(
+        Ticket.__table__
+        .insert()
+        .values(
+            client_id=10001,
+            category_id=category_id,
+            priority="Media",
+            description="Solicitud sintética para el test de esquema.",
+        )
+        .returning(
+            Ticket.id,
+            Ticket.created_at,
+            Ticket.status,
+            Ticket.assignee_id,
+            Ticket.level,
+        )
+    ).mappings().one()
 
     assert ticket["id"] > 0
     assert isinstance(ticket["created_at"], datetime)
@@ -107,16 +106,15 @@ def test_r10_r11_ticket_defaults_are_generated_by_postgres(isolated_engine) -> N
 
 
 def test_r9_missing_ticket_references_are_rejected_and_level_range_is_enforced(
-    isolated_engine,
+    db_connection,
 ) -> None:
-    with isolated_engine.begin() as connection:
-        connection.execute(Client.__table__.insert().values(id=10002))
-        category_id = connection.execute(
-            Category.__table__
-            .insert()
-            .values(name="Conectividad")
-            .returning(Category.id)
-        ).scalar_one()
+    db_connection.execute(Client.__table__.insert().values(id=10002))
+    category_id = db_connection.execute(
+        Category.__table__
+        .insert()
+        .values(name="Conectividad")
+        .returning(Category.id)
+    ).scalar_one()
 
     invalid_tickets = [
         {
@@ -149,66 +147,48 @@ def test_r9_missing_ticket_references_are_rejected_and_level_range_is_enforced(
 
     for values in invalid_tickets:
         with pytest.raises(IntegrityError):
-            with isolated_engine.begin() as connection:
-                connection.execute(Ticket.__table__.insert().values(**values))
+            with db_connection.begin_nested():
+                db_connection.execute(Ticket.__table__.insert().values(**values))
 
 
-def test_identity_category_and_session_keys_are_unique(isolated_engine) -> None:
-    with isolated_engine.begin() as connection:
-        connection.execute(
-            Identity.__table__
-            .insert()
-            .values(username="ops-t02", password_hash="synthetic-hash", role="operations")
-        )
-        connection.execute(
-            Category.__table__.insert().values(name="Aplicaciones")
-        )
+def test_identity_category_and_session_keys_are_unique(db_connection) -> None:
+    db_connection.execute(
+        Identity.__table__
+        .insert()
+        .values(username="ops-t02", password_hash="synthetic-hash", role="operations")
+    )
+    db_connection.execute(
+        Category.__table__.insert().values(name="Aplicaciones")
+    )
 
     with pytest.raises(IntegrityError):
-        with isolated_engine.begin() as connection:
-            connection.execute(
+        with db_connection.begin_nested():
+            db_connection.execute(
                 Identity.__table__
                 .insert()
                 .values(username="ops-t02", password_hash="another-hash", role="operations")
             )
 
     with pytest.raises(IntegrityError):
-        with isolated_engine.begin() as connection:
-            connection.execute(Category.__table__.insert().values(name="Aplicaciones"))
+        with db_connection.begin_nested():
+            db_connection.execute(Category.__table__.insert().values(name="Aplicaciones"))
 
-    with isolated_engine.begin() as connection:
-        identity_id = connection.execute(
-            Identity.__table__
-            .select()
-            .with_only_columns(Identity.id)
-            .where(Identity.username == "ops-t02")
-        ).scalar_one()
-        session_values = {
-            "identity_id": identity_id,
-            "token_hash": "a" * 64,
-            "expires_at": datetime.now(UTC),
-        }
-        connection.execute(Session.__table__.insert().values(**session_values))
+    identity_id = db_connection.execute(
+        Identity.__table__
+        .select()
+        .with_only_columns(Identity.id)
+        .where(Identity.username == "ops-t02")
+    ).scalar_one()
+    session_values = {
+        "identity_id": identity_id,
+        "token_hash": "a" * 64,
+        "expires_at": datetime.now(UTC),
+    }
+    db_connection.execute(Session.__table__.insert().values(**session_values))
 
     with pytest.raises(IntegrityError):
-        with isolated_engine.begin() as connection:
-            connection.execute(Session.__table__.insert().values(**session_values))
-
-
-def test_support_identity_requires_support_level(isolated_engine) -> None:
-    with pytest.raises(IntegrityError):
-        with isolated_engine.begin() as connection:
-            connection.execute(
-                Identity.__table__
-                .insert()
-                .values(
-                    username="support-without-level",
-                    password_hash="synthetic-hash",
-                    role="support",
-                    client_id=None,
-                    support_level=None,
-                )
-            )
+        with db_connection.begin_nested():
+            db_connection.execute(Session.__table__.insert().values(**session_values))
 
 
 def test_support_identity_requires_a_level(fresh_migrated_engine: Engine) -> None:
