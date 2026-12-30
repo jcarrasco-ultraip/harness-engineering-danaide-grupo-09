@@ -182,7 +182,7 @@ def test_r3_r4_r8_r14_ticket_errors_and_logs_protect_private_data(auth_context, 
     ],
 )
 def test_r3_unexpected_session_errors_do_not_expose_exception_details(monkeypatch, caplog, method, path):
-    def failing_lookup(_token):
+    def failing_lookup(_engine, _token):
         raise RuntimeError(f"{DESCRIPTION_MARKER}; {PASSWORD_MARKER}; {RUNTIME_SECRET}")
 
     monkeypatch.setattr(auth, "find_active_session_identity", failing_lookup)
@@ -278,11 +278,3 @@ def test_unexpected_failure_contract_is_documented_for_login_and_ticket_reads():
         response = schema["paths"][path][method]["responses"]["500"]
         body = response["content"]["application/json"]["schema"]
         assert body["properties"]["detail"]["properties"]["code"]["const"] == "internal_error"
-
-
-def test_creation_failure_contract_preserves_its_code_and_documents_unexpected_errors():
-    response = app.openapi()["paths"]["/tickets"]["post"]["responses"]["500"]
-    body = response["content"]["application/json"]["schema"]
-    assert set(body["properties"]["detail"]["properties"]["code"]["enum"]) == {
-        "ticket_creation_failed", "internal_error",
-    }

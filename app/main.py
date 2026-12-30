@@ -11,16 +11,20 @@ from pydantic import BaseModel
 from sqlalchemy.exc import ArgumentError
 
 from app.auth import InvalidCredentials, authenticate_and_create_session, session_ttl_seconds
-from app.database import get_database_url
+from app.database import Database, get_database_url
 from app.http import ConfidentialityMiddleware, INTERNAL_ERROR_RESPONSE, configure_http_logging
 from app.reports import router as reports_router
 from app.tickets import router as tickets_router
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, int]]:
+async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, int | Database]]:
     configure_http_logging()
-    yield {"session_ttl_seconds": session_ttl_seconds()}
+    database = Database()
+    try:
+        yield {"session_ttl_seconds": session_ttl_seconds(), "database": database}
+    finally:
+        database.close()
 
 
 app = FastAPI(title="Mesa de Ayuda", lifespan=lifespan, responses={500: INTERNAL_ERROR_RESPONSE})
@@ -51,6 +55,7 @@ class LoginRequest(BaseModel):
 def login(credentials: LoginRequest, request: Request) -> dict[str, str | int]:
     try:
         session = authenticate_and_create_session(
+            request.state.database.engine(),
             credentials.username,
             credentials.password,
             expires_in=request.state.session_ttl_seconds,

@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.pool import NullPool
 
 from app.sla import evaluate_sla
+from app.sla_breaches import detect_breaches
 
 PREVIOUS = "0005_ticket_sla_deadlines"
 REVISION = "0006_ticket_sla_breaches"
@@ -20,15 +21,15 @@ TICK = timedelta(microseconds=1)
 
 def _catalog(conn):
     conn.exec_driver_sql("INSERT INTO clients (id) VALUES (10001)")
-    conn.exec_driver_sql("INSERT INTO categories (id, name) VALUES (1, 'Accesos')")
+    conn.exec_driver_sql("INSERT INTO categories (name) VALUES ('Accesos')")
 
 
-def _ticket(conn, status="abierto", reply=None, closed=None, *, created=CREATED):
+def _ticket(conn, status="abierto", reply=None, closed=None, *, created=CREATED, assignee_id=None):
     return conn.execute(text("""
         INSERT INTO tickets (client_id, category_id, priority, description, created_at,
-            status, receipt_acknowledged, first_response_text, first_response_at, closed_at)
-        VALUES (10001, 1, 'Urgente', 'Caso sintético', :created, :status, true,
-                :message, :reply, :closed)
+            status, receipt_acknowledged, first_response_text, first_response_at, closed_at, assignee_id)
+        VALUES (10001, (SELECT id FROM categories WHERE name = 'Accesos'),
+                'Urgente', 'Caso sintético', :created, :status, true, :message, :reply, :closed, :assignee)
         RETURNING *
     """), {
         "created": created,
@@ -36,6 +37,7 @@ def _ticket(conn, status="abierto", reply=None, closed=None, *, created=CREATED)
         "message": "Respuesta" if reply is not None else None,
         "reply": reply,
         "closed": closed,
+        "assignee": assignee_id,
     }).mappings().one()
 
 
@@ -82,82 +84,113 @@ def test_r2_offline_migration(monkeypatch):
         assert f"ADD COLUMN {name} BOOLEAN DEFAULT false NOT NULL" in output.getvalue()
 
 
-@pytest.mark.parametrize("cutoff", [
-    CREATED, FIRST - TICK, FIRST, FIRST + TICK,
-    RESOLUTION - TICK, RESOLUTION, RESOLUTION + TICK,
-])
-def test_r1_r2_r3_r4_detection_matches_evaluation_without_writing(isolated_engine, cutoff):
-    from app.sla_breaches import detect_breaches
+def _assert_matches_mda4(conn, cutoff):
+    before = _rows(conn)
+    expected = []
+    for row in before:
+        sla = evaluate_sla(
+            first_response_due_at=row["first_response_due_at"],
+            resolution_due_at=row["resolution_due_at"],
+            first_response_at=row["first_response_at"],
+            closed_at=row["closed_at"],
+            is_closed=row["status"] == "cerrado",
+            evaluated_at=cutoff,
+        )
+        first = sla.first_response == "incumplido"
+        resolution = sla.resolution == "incumplido"
+        if first or resolution:
+            expected.append((row["id"], first, resolution))
 
-    with isolated_engine.begin() as conn:
-        _catalog(conn)
-        for status in ("abierto", "cerrado"):
-            for closed in (None, CREATED):
-                _ticket(conn, status, closed=closed)
-        if cutoff >= FIRST:
-            _ticket(conn, reply=FIRST)
-        if cutoff >= FIRST + TICK:
-            _ticket(conn, reply=FIRST + TICK)
-        if cutoff >= RESOLUTION:
-            _ticket(conn, "cerrado", FIRST, RESOLUTION)
-        if cutoff > RESOLUTION:
-            _ticket(conn, "cerrado", FIRST, RESOLUTION + TICK)
-            _ticket(conn, "cerrado", FIRST + TICK, RESOLUTION + TICK)
-            for first, resolution in [(True, False), (False, True), (True, True)]:
-                ticket = _ticket(conn)
-                conn.execute(text("""
-                    UPDATE tickets SET first_response_breach_marked = :first,
-                        resolution_breach_marked = :resolution WHERE id = :id
-                """), {"first": first, "resolution": resolution, "id": ticket["id"]})
-
-        before = _rows(conn)
-        expected = []
-        for row in before:
-            sla = evaluate_sla(
-                first_response_due_at=row["first_response_due_at"],
-                resolution_due_at=row["resolution_due_at"],
-                first_response_at=row["first_response_at"], closed_at=row["closed_at"],
-                is_closed=row["status"] == "cerrado", evaluated_at=cutoff,
-            )
-            first = sla.first_response == "incumplido" and not row["first_response_breach_marked"]
-            resolution = sla.resolution == "incumplido" and not row["resolution_breach_marked"]
-            if first or resolution:
-                expected.append((row["id"], first, resolution))
-
-        result = detect_breaches(conn, cutoff=cutoff)
-        assert result.cutoff == cutoff
-        assert sorted(result.candidates) == expected
-        assert _rows(conn) == before
+    result = detect_breaches(conn, cutoff=cutoff)
+    assert result.cutoff == cutoff
+    assert sorted(result.candidates) == expected
+    assert _rows(conn) == before
 
 
-def test_r1_database_cutoff_even_without_candidates(isolated_engine):
-    from app.sla_breaches import detect_breaches
+def test_r1_r3_unanswered_tickets_at_both_deadlines(db_connection, subtests):
+    _catalog(db_connection)
+    # Align one ticket's first response with the other ticket's resolution.
+    _ticket(db_connection, created=CREATED + (RESOLUTION - FIRST))
+    _ticket(db_connection)
+    _ticket(db_connection, "cerrado")  # Without closed_at, resolution still depends on the cutoff.
+    for offset in (-TICK, timedelta(), TICK):
+        with subtests.test(offset=offset):
+            _assert_matches_mda4(db_connection, RESOLUTION + offset)
 
-    with isolated_engine.begin() as conn:
-        clock = text("SELECT clock_timestamp()")
-        start = conn.scalar(clock)
-        result = detect_breaches(conn)
-        assert start <= result.cutoff <= conn.scalar(clock)
-        assert not result.candidates
+
+def test_r2_r3_either_closure_signal_without_reply_before_deadlines(db_connection):
+    _catalog(db_connection)
+    for status in ("abierto", "cerrado"):
+        for closed in (None, CREATED):
+            _ticket(db_connection, status, closed=closed)
+
+    _assert_matches_mda4(db_connection, FIRST - TICK)
 
 
-def test_r1_detects_expired_candidates_with_database_cutoff(isolated_engine):
-    from app.sla_breaches import detect_breaches
+def test_r2_r3_events_at_or_after_deadlines_before_detection(db_connection):
+    _catalog(db_connection)
+    _ticket(db_connection, reply=FIRST)
+    _ticket(db_connection, reply=FIRST + TICK)
+    _ticket(db_connection, "cerrado", FIRST + TICK, RESOLUTION)
+    _ticket(db_connection, "cerrado", FIRST, RESOLUTION)
+    _ticket(db_connection, "cerrado", FIRST, RESOLUTION + TICK)
+    _ticket(db_connection, "cerrado", FIRST + TICK, RESOLUTION + TICK)
 
-    with isolated_engine.begin() as conn:
-        _catalog(conn)
-        clock = text("SELECT clock_timestamp()")
-        created = conn.scalar(clock) - timedelta(days=1)
-        unanswered = _ticket(conn, created=created)
-        answered_on_time = _ticket(conn, reply=created, created=created)
+    _assert_matches_mda4(db_connection, RESOLUTION + TICK)
 
-        start = conn.scalar(clock)
-        result = detect_breaches(conn)
-        end = conn.scalar(clock)
 
-        assert start <= result.cutoff <= end
-        assert len(result.candidates) == 2
-        assert set(result.candidates) == {
-            (unanswered["id"], True, True),
-            (answered_on_time["id"], False, True),
-        }
+def test_r2_only_unmarked_breaches_remain_candidates(db_connection):
+    _catalog(db_connection)
+    first_marked = _ticket(db_connection)
+    resolution_marked = _ticket(db_connection)
+    both_marked = _ticket(db_connection)
+    db_connection.execute(text("""
+        UPDATE tickets SET first_response_breach_marked = :first,
+                           resolution_breach_marked = :resolution WHERE id = :id
+    """), [
+        {"id": first_marked["id"], "first": True, "resolution": False},
+        {"id": resolution_marked["id"], "first": False, "resolution": True},
+        {"id": both_marked["id"], "first": True, "resolution": True},
+    ])
+    before = _rows(db_connection)
+
+    result = detect_breaches(db_connection, cutoff=RESOLUTION + TICK)
+
+    assert sorted(result.candidates) == [
+        (first_marked["id"], False, True),
+        (resolution_marked["id"], True, False),
+    ]
+    assert _rows(db_connection) == before
+
+
+def test_r1_database_cutoff_even_without_candidates(db_connection):
+    clock = text("SELECT clock_timestamp()")
+    start = db_connection.scalar(clock)
+    result = detect_breaches(db_connection)
+    assert start <= result.cutoff <= db_connection.scalar(clock)
+    assert not result.candidates
+
+
+@pytest.mark.usefixtures("seeded_auth_engine")
+def test_r1_r4_database_cutoff_preserves_level_and_assignment(db_connection):
+    clock = text("SELECT clock_timestamp()")
+    now = db_connection.scalar(clock)
+    agent = db_connection.exec_driver_sql(
+        "SELECT id FROM identities WHERE username = 'soporte-demo'"
+    ).scalar_one()
+    yesterday = now - timedelta(days=1)
+    expired = _ticket(db_connection, created=yesterday)
+    answered = _ticket(db_connection, created=yesterday, reply=yesterday)
+    assigned = _ticket(db_connection, created=now - timedelta(hours=1), assignee_id=agent)
+    before = _rows(db_connection)
+
+    start = db_connection.scalar(clock)
+    result = detect_breaches(db_connection)
+
+    assert start <= result.cutoff <= db_connection.scalar(clock)
+    assert sorted(result.candidates) == [
+        (expired["id"], True, True),
+        (answered["id"], False, True),
+        (assigned["id"], True, False),
+    ]
+    assert _rows(db_connection) == before
