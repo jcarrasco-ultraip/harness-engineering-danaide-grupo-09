@@ -67,7 +67,7 @@ Ambos reportes son exclusivos de operaciones y solo exponen datos agregados,
 sin descripciones.
 
 - [ ] **007 — MDA-7: Tickets abiertos por nivel.**
-  [Historia original](../README.md#historias-cargadas-en-jira).
+  [Historia original](../README.md#historias-cargadas-en-jira) → [spec](007-reportes-abiertos/spec.md).
   Como integrante de operaciones, quiero ver cuántos tickets están abiertos
   en cada nivel de soporte (1, 2 y 3), incluidos los niveles con cero tickets,
   para identificar dónde se concentra el trabajo pendiente.
