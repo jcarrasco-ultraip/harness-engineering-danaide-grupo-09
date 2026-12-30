@@ -15,27 +15,34 @@ y verificar la regresión de partida.
 
 ## T01 — Persistir marcas y detectar incumplimientos
 
-- [ ] Probar la migración desde una base vacía y desde la revisión anterior
+- [x] Probar la migración desde una base vacía y desde la revisión anterior
   con tickets sintéticos abiertos y cerrados. Verificar ambas marcas falsas,
   datos originales intactos, alta nueva y descenso y reaplicación en la base
   aislada. El descenso elimina las marcas, por lo que la prueba usa datos
   descartables y no se emplea para recuperar un verificador en producción.
-- [ ] En `tests/mda_4/test_deadlines.py`, fijar las dos subidas de la prueba
+- [x] En `tests/mda_4/test_deadlines.py`, fijar las dos subidas de la prueba
   de migración de MDA-4 a `0005_ticket_sla_deadlines`. Esa prueba compara
   filas completas y actualmente llega a `head`. Probar en MDA-6 el paso
   desde esa revisión a la nueva, con ambas marcas y los vencimientos intactos.
   Usar `fresh_database_url` y verificar también la migración SQL sin conexión.
-- [ ] Comparar la detección con MDA-4 antes, exactamente en el vencimiento y
+- [x] Comparar la detección con MDA-4 antes, exactamente en el vencimiento y
   un microsegundo después. Incluir acuse sin respuesta, cierre temprano sin
   respuesta, respuesta en plazo con el vencimiento ya pasado, eventos tardíos,
   ambos incumplimientos y una marca previa con la otra aún pendiente.
-- [ ] Antes de ambos vencimientos, sin primera respuesta, comparar la
+- [x] Antes de ambos vencimientos, sin primera respuesta, comparar la
   selección con `evaluate_sla` para las cuatro combinaciones de estado
   abierto o cerrado y `closed_at` presente o nulo. Solo el abierto sin
   fecha queda fuera. Ninguno incumple resolución si el cierre ocurrió
   en plazo o aún está pendiente.
-- [ ] Implementar migración, modelo y selección de candidatos. Verificar que
+- [x] Implementar migración, modelo y selección de candidatos. Verificar que
   detectar por sí solo no modifique la fila ni active marcas anticipadamente.
+
+La regresión de partida sobre `b852e1b`, con las dependencias integradas
+localmente, pasó 391 pruebas y 2 subpruebas. Las 11 pruebas nuevas fallaron
+antes de implementar por la ausencia de la migración, las columnas o el
+módulo de detección. La validación de T01 en PostgreSQL aislado pasó las 21
+pruebas de `tests/mda_6` y `tests/mda_4/test_deadlines.py` tras el ajuste
+de lint. La regresión completa pasó 402 pruebas y 2 subpruebas.
 
 ## T02 — Aplicar marcas y escalar
 

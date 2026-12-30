@@ -118,13 +118,13 @@ def test_r2_migration_backfills_existing_deadlines_and_preserves_rows(fresh_data
                 "resolution_due_at": row["created_at"] + resolution,
             })
 
-        command.upgrade(config, "head")
+        command.upgrade(config, "0005_ticket_sla_deadlines")
         assert _all_tickets(engine) == expected
 
         command.downgrade(config, previous_revision)
         assert _all_tickets(engine) == original
 
-        command.upgrade(config, "head")
+        command.upgrade(config, "0005_ticket_sla_deadlines")
         assert _all_tickets(engine) == expected
     finally:
         engine.dispose()
