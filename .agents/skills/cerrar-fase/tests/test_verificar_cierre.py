@@ -1,18 +1,12 @@
 """Pruebas del cierre: requieren pytest instalado en el Python activo."""
-import contextlib
-import io
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'verificar_cierre.py'
 GATE = SCRIPT.parents[3] / 'gates' / 'trazabilidad.py'
-sys.path.insert(0, str(SCRIPT.parent))
-import verificar_cierre as cierre  # noqa: E402
-
 SPEC_CON_CODIGO_MULTILINEA = (
     '# MDA-2\n\n## Criterios\n\n- **R1.** Uno\n\n'
     'Ejemplo literal: `marca\ncon <!-- en el código`.\n\n- **R2.** Dos\n'
@@ -24,7 +18,8 @@ class CierreTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='prueba-cierre-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.fase = 'MDA-2'
+        subprocess.run(['git', 'init', '-q', '-b', 'MDA-2-prueba', str(self.root)], check=True)
+        (self.root / '.gitignore').write_text('__pycache__/\n.pytest_cache/\n', encoding='utf-8')
         (self.root / 'specs' / '002').mkdir(parents=True)
         self.spec = self.root / 'specs' / '002' / 'spec.md'
         self.spec.write_text('# MDA-2\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
@@ -36,27 +31,18 @@ class CierreTest(unittest.TestCase):
         archivo.parent.mkdir(parents=True, exist_ok=True)
         archivo.write_text(codigo, encoding='utf-8')
 
-    def verificar(self, test_code, expected):
+    def verificar(self, test_code, expected, marcar=True):
         if test_code is not None:
             self.escribir_tests('mda_2/test_demo.py', test_code)
-        # Estas pruebas aíslan la trazabilidad con pytest real y datos temporales.
-        # test_flujo_cierre cubre por separado las condiciones del merge y Compose.
-        def suite_local(reporte, archivos):
-            subprocess.run([sys.executable, '-m', 'pytest', *(archivos or ['tests']), '-q', '--rootdir=.',
-                            '--junit-prefix=', '-o', 'junit_family=xunit1', f'--junitxml={reporte}'],
-                           check=True, capture_output=True)
-
-        error = io.StringIO()
-        with (
-            contextlib.chdir(self.root), contextlib.redirect_stderr(error),
-            patch.object(cierre, 'verificar_checkout'), patch.object(cierre, 'verificar_merge'),
-            patch.object(cierre, 'suite_aprobada_en_ci', return_value=False),
-            patch.object(cierre, 'ejecutar_suite', suite_local),
-        ):
-            codigo = cierre.main(['--fase', self.fase, '--pr', '42'])
-        self.assertEqual(codigo == 0, expected, error.getvalue())
-        self.assertEqual('[x]' in self.backlog.read_text(encoding='utf-8'), expected)
-        return error.getvalue()
+        subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
+        subprocess.run(['git', '-c', 'user.name=Pruebas', '-c', 'user.email=test@example.org',
+                        'commit', '--allow-empty', '-qm', 'Datos de prueba'], cwd=self.root, check=True)
+        args = ['--marcar'] if marcar else []
+        result = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.root, capture_output=True)
+        self.assertEqual(result.returncode == 0, expected, result.stderr.decode(errors='replace'))
+        if marcar:
+            self.assertEqual('[x]' in self.backlog.read_text(encoding='utf-8'), expected)
+        return result.stderr.decode(errors='replace')
 
     def verificar_gate(self, expected):
         result = subprocess.run([sys.executable, str(GATE)], cwd=self.root, capture_output=True, text=True)
@@ -80,6 +66,18 @@ class CierreTest(unittest.TestCase):
     def test_omitido(self):
         self.verificar('import pytest\ndef test_r1_ok(): assert True\n@pytest.mark.skip(reason="no")\ndef test_r2_skip(): pass\n', False)
 
+    def test_por_defecto_verifica_sin_modificar_el_backlog(self):
+        antes = self.backlog.read_bytes()
+        self.verificar('def test_r1_r2_ok(): pass\n', True, marcar=False)
+        self.assertEqual(self.backlog.read_bytes(), antes)
+
+    def test_se_puede_revalidar_el_pr_con_la_casilla_marcada(self):
+        self.verificar('def test_r1_r2_ok(): pass\n', True)
+        antes = self.backlog.read_bytes()
+        self.verificar(None, True, marcar=False)
+        self.verificar('def test_r1_r2_error(): assert False\n', False, marcar=False)
+        self.assertEqual(self.backlog.read_bytes(), antes)
+
     def test_aprobados(self):
         self.verificar('def test_r1_ok(): assert True\ndef test_r2_ok(): assert True\n', True)
 
@@ -90,7 +88,7 @@ class CierreTest(unittest.TestCase):
         self.assertIn('sin test aprobado: R1, R2', salida)
 
     def test_mda_1_admite_tests_directos(self):
-        self.fase = 'MDA-1'
+        subprocess.run(['git', 'symbolic-ref', 'HEAD', 'refs/heads/MDA-1-prueba'], cwd=self.root, check=True)
         self.spec.write_text('# MDA-1\n- **R1.** Uno\n- **R2.** Dos\n', encoding='utf-8')
         self.backlog.write_text('- [ ] [MDA-1](x) Ensayo\n', encoding='utf-8')
         self.escribir_tests('test_legacy.py', 'def test_r1_r2_ok(): pass\n')

@@ -84,8 +84,8 @@ su administración queda fuera de esa fase.
    dependencias.
 6. Cada PR incluye el alcance y la evidencia de validación. Para mergear un PR
    de tarea o de fase se requiere CI aprobada y revisión de otro integrante.
-   El merge del PR de fase cierra la fase. Solo entonces se marca su casilla
-   en el backlog.
+   El PR de fase incluye su casilla marcada en el backlog. El merge a `main`
+   hace efectivo el cierre.
 
 Las dudas de fases futuras se resolverán al preparar sus specs, sin ampliar por
 anticipado el alcance de la fase actual.

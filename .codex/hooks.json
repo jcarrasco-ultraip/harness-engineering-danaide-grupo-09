@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "PreToolUse": [{
+      "matcher": "^(Bash|apply_patch)$",
+      "hooks": [{
+        "type": "command",
+        "command": "repo=$(git rev-parse --show-toplevel) && python3 \"$repo/.codex/hooks/pre_tool_use.py\"",
+        "commandWindows": "python3 (Join-Path (git rev-parse --show-toplevel) '.codex/hooks/pre_tool_use.py')",
+        "timeout": 10
+      }]
+    }]
+  }
+}

@@ -75,10 +75,15 @@ las fixtures más lentos con `--durations=15` y justificá en el PR cualquier
 excepción por alcance o complejidad. Mantené la cobertura de los criterios.
 
 Seguí los [comandos de ejecución](../AGENTS.md#cómo-se-corre) para la suite
-completa. Después del merge, el [verificador de cierre](../.cursor/skills/cerrar-fase/verificar_cierre.py)
-ejecuta solo las pruebas de la fase si confirma que la suite completa pasó en
-CI para el mismo commit de `main` que se está verificando. Sin esa evidencia,
-ejecuta la suite completa localmente.
+completa. Antes del merge, el [verificador de cierre](../.agents/skills/cerrar-fase/verificar_cierre.py)
+identifica la fase por la rama actual. Ejecuta solo las pruebas de la fase si
+la suite completa pasó en CI para el mismo commit del PR abierto hacia `main`
+y la rama incluye la base vigente de ese PR. Sin evidencia verificable, ejecuta
+la suite completa en paralelo con cuatro procesos.
+
+Por defecto, el verificador solo informa el resultado. Usá `--marcar` para
+incluir la casilla en el PR de fase después de aprobar los controles.
+El cierre se hace efectivo al integrar el PR en `main`.
 
 ## Revisión del PR
 
