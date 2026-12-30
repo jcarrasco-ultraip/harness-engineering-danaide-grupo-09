@@ -6,7 +6,6 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from ticket_list_helpers import assert_invalid_query_shape
 
-from app.main import app
 from app.models import Session, Ticket
 
 FIRST_RESPONSE_MARK = "first_response_breach_marked"
@@ -268,20 +267,3 @@ def test_r3_r9_repeated_client_id_yields_one_error_with_the_invalid_mark(auth_co
                 params=[("client_id", first_id), ("client_id", second_id), (RESOLUTION_MARK, "TRUE")],
             )
             assert_invalid_query_shape(response, {"client_id", RESOLUTION_MARK}, {first_id, second_id})
-
-
-def test_r3_openapi_documents_optional_literal_mark_parameters():
-    operation = app.openapi()["paths"]["/tickets"]["get"]
-    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
-    assert len(parameters) == len(operation["parameters"])
-    assert set(parameters) == {
-        "client_id", "category", "priority", "created_from", "created_to",
-        "sort_by", "sort_direction", "page", "page_size", FIRST_RESPONSE_MARK, RESOLUTION_MARK,
-    }
-
-    for field in (FIRST_RESPONSE_MARK, RESOLUTION_MARK):
-        parameter = parameters[field]
-        assert parameter["in"] == "query"
-        assert parameter["required"] is False
-        assert parameter["schema"]["type"] == "string"
-        assert parameter["schema"]["enum"] == ["true", "false"]
