@@ -5,8 +5,10 @@ Se toma la primera casilla sin marcar del tramo activo y se prepara su spec ante
 de implementar. La casilla se marca en el PR de fase y el cierre se hace efectivo
 al integrarlo en `main`, según la [constitución](../constitution.md).
 
-Las historias se enlazan al README, salvo las de la partición de MDA-6,
-que se describen en este backlog.
+Las historias originales se enlazan al README. Las divisiones se describen
+en este backlog. Cuando todas las fases de un tramo estén integradas en
+`main`, el siguiente tramo pasa a ser el activo. La numeración identifica
+las fases y no determina su prioridad.
 
 ## Tramo activo hasta MDA-10
 
@@ -56,28 +58,72 @@ que se describen en este backlog.
   Depende de MDA-1 y MDA-6 integradas. Mostrar las marcas en el detalle y
   el listado y filtrar por ellas con los permisos vigentes.
 
-## Fases diferidas hasta después de MDA-10
+## Después de MDA-10 — Reportes para operaciones
 
-- [ ] **002 — MDA-2: Asignar y responder tickets.**
-  [Historia](../README.md#historias-cargadas-en-jira).
-  Se difiere porque el SLA solo requiere la primera respuesta válida, que entrega la fase 008.
-  Entregar asignación, reasignación y el resto del flujo de respuestas.
-  Antes del spec: definir quién asigna y reasigna, quién puede responder, la
-  visibilidad de las respuestas y si hacen falta notas internas.
+MDA-7 se divide en dos entregas para que operaciones pueda consultar la carga
+actual mientras se acuerda cómo medir el cumplimiento. Ambas consultas son
+exclusivas de operaciones y solo exponen datos agregados, sin descripciones.
 
-- [ ] **003 — MDA-3: Cerrar tickets.**
-  [Historia](../README.md#historias-cargadas-en-jira).
-  Se difiere porque el SLA de resolución usa el cierre básico y su fecha, que entrega la fase 009.
-  Completar las reglas del flujo de cierre. Antes del spec: definir si se exige
-  motivo, qué validaciones adicionales aplican y si se admite reapertura.
+- [ ] **007 — MDA-7: Tickets abiertos por nivel.**
+  [Historia original](../README.md#historias-cargadas-en-jira).
+  Como integrante de operaciones, quiero ver cuántos tickets están abiertos
+  en cada nivel de soporte (1, 2 y 3), incluidos los niveles con cero tickets,
+  para identificar dónde se concentra el trabajo pendiente.
 
-- [ ] **007 — MDA-7: Reportes para operaciones.**
-  [Historia](../README.md#historias-cargadas-en-jira).
-  Se difiere porque los reportes consumen los resultados del SLA y el escalamiento sin bloquear las fases activas.
-  Entregar reportes de tickets abiertos por nivel y cumplimiento de SLA, accesibles
-  a operaciones sin exponer descripciones.
-  Antes del spec: definir período de consulta, población y cálculo de cumplimiento,
-  y tratamiento de tickets todavía abiertos.
+- [ ] **011 — MDA-11: Cumplimiento de SLA.**
+  [Historia de origen (MDA-7)](../README.md#historias-cargadas-en-jira).
+  Como integrante de operaciones, quiero consultar cantidades y porcentajes
+  de cumplimiento por período, separados para primera respuesta y resolución.
+  Antes del spec, acordar qué fecha determina la inclusión, los denominadores,
+  el tratamiento de tickets abiertos y SLA pendientes y qué mostrar sin datos.
+  Se propone usar el [cálculo de MDA-4](005-sla-por-prioridad/spec.md) para que
+  el resultado no dependa del último ciclo del verificador de MDA-6.
+
+## Después de MDA-11 — Atención de tickets
+
+MDA-8 ya cubre la primera respuesta. El resto de MDA-2 se divide entre
+la gestión del responsable y las respuestas posteriores.
+
+- [ ] **002 — MDA-2: Asignación y reasignación de tickets.**
+  [Historia original](../README.md#historias-cargadas-en-jira).
+  Como agente de soporte, quiero asignar y reasignar tickets y consultar
+  quién está a cargo. Antes del spec, acordar quién puede hacerlo, qué
+  niveles son compatibles y cómo resolver cambios simultáneos. Verificar
+  que tanto el escalamiento manual como el automático quiten la asignación.
+
+- [ ] **012 — MDA-12: Respuestas posteriores e historial.**
+  [Historia de origen (MDA-2)](../README.md#historias-cargadas-en-jira).
+  Como agente de soporte, quiero continuar la atención de un ticket abierto
+  y consultar con el cliente el historial cronológico con autor y fecha.
+  Acordar quién puede responder según el nivel y la asignación, y qué puede
+  ver cada rol. Preservar el aislamiento entre clientes y la primera
+  respuesta con su fecha de SLA según [MDA-8](008-primera-respuesta/spec.md).
+
+- [ ] **003 — MDA-3: Reglas adicionales de cierre.**
+  [Historia original](../README.md#historias-cargadas-en-jira).
+  Revisar con producto si [MDA-9](009-cierre-basico/spec.md) ya satisface
+  la historia. Acordar si hace falta motivo, respuesta previa, restricciones
+  por responsable o información de resolución visible para el cliente.
+  Si el cierre básico alcanza, documentar la cobertura y acordar con el
+  equipo cómo cerrar la historia sin duplicar funcionalidad.
+
+Al completar el tramo, validar el recorrido desde la creación y asignación
+hasta la primera respuesta, el vencimiento de resolución, el escalamiento
+automático sin responsable, la nueva asignación, la respuesta posterior
+y el cierre. Contrastar las fechas y marcas con ambos reportes.
+
+## Mejoras propuestas, fuera del alcance acordado
+
+Estas ideas requieren validación de producto. No tienen prioridad, clave
+ni fase asignada y no bloquean el cierre de los tramos anteriores.
+
+- Filtrar tickets por responsable o buscar los que están sin asignar.
+- Registrar un historial de asignaciones, escalamientos y cierres con autor y fecha.
+- Permitir notas internas de soporte con visibilidad restringida.
+- Reabrir tickets una vez definido el efecto sobre resolución, SLA, marcas,
+  escalamiento único y reportes históricos.
+- Enviar notificaciones.
+- Administrar usuarios y catálogos.
 
 ## Trazabilidad de la división de MDA-6
 
