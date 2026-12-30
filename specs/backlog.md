@@ -81,8 +81,9 @@ sin descripciones.
 
 ## Después de MDA-11 — Atención de tickets
 
-MDA-8 ya cubre la primera respuesta. El resto de MDA-2 se divide entre
-la gestión del responsable y las respuestas posteriores.
+MDA-8 ya cubre el acuse automático y la primera respuesta. Este tramo de
+MDA-2 abarca la gestión del responsable y las respuestas posteriores.
+Los acuses manuales y las notas internas quedan como [mejoras propuestas](#mejoras-propuestas-fuera-del-alcance-acordado).
 
 - [ ] **002 — MDA-2: Asignación y reasignación de tickets.**
   [Historia original](../README.md#historias-cargadas-en-jira).
@@ -124,6 +125,8 @@ ni fase asignada y no bloquean el cierre de los tramos anteriores.
 
 - Filtrar tickets por responsable o buscar los que están sin asignar.
 - Registrar un historial de asignaciones, escalamientos y cierres con autor y fecha.
+- Permitir que soporte envíe un acuse manual de recepción, separado de la
+  primera respuesta y sin efecto sobre su SLA.
 - Permitir notas internas de soporte con visibilidad restringida.
 - Reabrir tickets una vez definido el efecto sobre resolución, SLA, marcas,
   escalamiento único y reportes históricos.
