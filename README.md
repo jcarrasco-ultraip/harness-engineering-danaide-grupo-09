@@ -166,6 +166,32 @@ el viernes a las 22:00 UTC y cerrado media hora después sin respuesta.
 }
 ```
 
+El detalle y cada fila de `GET /tickets` incluyen las marcas booleanas
+`first_response_breach_marked` y `resolution_breach_marked`. El campo
+`sla` del detalle indica el cumplimiento calculado en el momento de la consulta.
+Un SLA vencido puede figurar como `incumplido` con la marca en `false` hasta
+que el verificador registre el incumplimiento.
+
+Con el token de inicio de sesión en `ACCESS_TOKEN`, podés listar tickets
+sin la marca de primera respuesta o combinar ambas marcas con una categoría.
+
+```sh
+curl --get http://localhost:8000/tickets \
+  --header "Authorization: Bearer $ACCESS_TOKEN" \
+  --data-urlencode 'first_response_breach_marked=false'
+
+curl --get http://localhost:8000/tickets \
+  --header "Authorization: Bearer $ACCESS_TOKEN" \
+  --data-urlencode 'first_response_breach_marked=true' \
+  --data-urlencode 'resolution_breach_marked=true' \
+  --data-urlencode 'category=Accesos'
+```
+
+Cada filtro de marca admite una sola aparición con el texto exacto `true`
+o `false`. Omitirlo admite ambos valores. Las filas y el total cumplen todos
+los filtros enviados y el alcance de la sesión. Cada cliente ve sus propios
+tickets y soporte puede consultar los de todos los clientes.
+
 La API queda disponible en `http://localhost:8000`. `/health/live` verifica que
 la aplicación responde y `/health/ready` verifica también la conexión a
 PostgreSQL.
