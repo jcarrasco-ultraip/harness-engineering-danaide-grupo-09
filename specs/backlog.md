@@ -89,7 +89,8 @@ la gestión del responsable y las respuestas posteriores.
   Como agente de soporte, quiero asignar y reasignar tickets y consultar
   quién está a cargo. Antes del spec, acordar quién puede hacerlo, qué
   niveles son compatibles y cómo resolver cambios simultáneos. Verificar
-  que tanto el escalamiento manual como el automático quiten la asignación.
+  que el ascenso manual o automático deje el ticket sin asignar y que
+  el marcado sin ascenso conserve al responsable.
 
 - [ ] **012 — MDA-12: Respuestas posteriores e historial.**
   [Historia](#mda-12--respuestas-posteriores-e-historial).
@@ -101,7 +102,8 @@ la gestión del responsable y las respuestas posteriores.
   [Historia original](../README.md#historias-cargadas-en-jira).
   Revisar con producto si MDA-9 ya satisface la historia. Acordar si
   hace falta motivo, respuesta previa, restricciones
-  por responsable o información de resolución visible para el cliente.
+  por responsable o información adicional a la fecha de resolución que
+  el cliente ya puede consultar.
   Si el cierre básico alcanza, documentar la cobertura y acordar con el
   equipo cómo cerrar la historia sin duplicar funcionalidad.
 
