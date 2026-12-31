@@ -49,7 +49,10 @@ def test_r1_r2_r3_close_records_server_time_and_preserves_ticket(close_context, 
     closed_at = datetime.fromisoformat(response.json()["closed_at"])
     assert closed_at.tzinfo == UTC
     assert earliest <= closed_at <= latest
-    assert ticket_rows(engine)[0]._mapping == {**before, "status": "cerrado", "closed_at": closed_at}
+    assert ticket_rows(engine)[0]._mapping == {
+        **before, "status": "cerrado", "closed_at": closed_at,
+        "reporter_name": None, "reporter_contact": None,
+    }
 
 
 def test_r4_close_denies_invalid_session_wrong_role_and_lower_level(close_context, valid_ticket_payload, subtests):
