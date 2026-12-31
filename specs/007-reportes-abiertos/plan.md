@@ -5,28 +5,13 @@
 ## Base de integración
 
 El [PR de fase #59](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/59)
-apunta a `main`. La rama conserva su origen en `replanning-post-mda-10`
-(`#57`, `e0782fa`). Esa dependencia sigue pendiente de integración.
-La rama de fase incorpora `MDA-10-consulta-incumplimientos` en `3becb31`,
-incluido el `main` vigente en `765cc41`. Esta sincronización actualiza la
-base técnica; las tareas de MDA-10 y el replanning siguen pendientes de
-integración. Las siguientes sincronizaciones respetarán este orden:
-
-1. Integrar T01, T02 y T03 de MDA-10 (#55 → #56 → #58), verificar el
-   cierre e integrar la fase mediante #54. MDA-6 y la división inicial
-   del backlog ya están integradas en `main`.
-2. Sincronizar #57 con el `main` que incluya MDA-10, cambiar su destino
-   a `main` e integrar la reorganización del backlog una vez revisada.
-3. Integrar las tareas de MDA-7 en `MDA-7-reportes-abiertos` en orden
-   T01 (#60) → T02 (#61), conservando la ascendencia con merge commits.
-   T02 contiene el commit `d578071` de T01 y un commit propio.
-4. Sincronizar MDA-7 con el `main` resultante y confirmar que el diff de
-   #59 contiene solo cambios de MDA-7. Revalidar sobre esa base, verificar
-   el cierre e incluir la casilla marcada antes del merge de #59.
+apunta a `main` e incorpora MDA-10 y la reorganización del backlog de #57,
+ya integradas en `main`. Integrar T01 (#60) antes de T02 (#61), conservando
+la ascendencia con merge commits. Después, sincronizar con `main`, confirmar
+el alcance del diff de #59 y ejecutar la validación de cierre.
 
 T01 cubre R1–R5. T02 cubre R6–R7 y la regresión integrada, incluido el
-worker real. Ambas tareas tienen implementación y CI aprobada en sus PRs.
-La validación de cierre corresponde al conjunto integrado sobre su base definitiva.
+worker real.
 
 ## Contrato HTTP y permisos (R1–R5)
 
@@ -75,7 +60,8 @@ El agregado consulta a todos los clientes y cuenta cada fila abierta en el
 nivel vigente. La primera respuesta, la asignación y las marcas de SLA
 son independientes de la condición de apertura.
 
-Usar una transacción de solo lectura con `READ COMMITTED`. PostgreSQL
+Reutilizar el motor del ciclo de vida de la API. Aplicar solo lectura y
+`READ COMMITTED` a la transacción del reporte. PostgreSQL
 mantiene una única vista de los datos confirmados al inicio de esa sentencia
 para todos los grupos. Las operaciones concurrentes pueden confirmarse
 mientras se prepara la respuesta y sus efectos serán visibles a partir de

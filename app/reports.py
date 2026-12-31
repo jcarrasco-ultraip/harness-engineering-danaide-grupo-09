@@ -5,10 +5,9 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 
 from app.auth import ACCESS_ERROR_RESPONSES, FORBIDDEN_CODE, ActiveIdentity
-from app.database import get_database_url
 from app.models import Ticket
 
 router = APIRouter(prefix="/reports", tags=["reports"], responses=ACCESS_ERROR_RESPONSES)
@@ -65,16 +64,11 @@ def open_tickets_by_level(
         .where(Ticket.status == "abierto")
         .group_by(Ticket.level)
     )
-    engine = create_engine(
-        get_database_url(),
-        hide_parameters=True,
+    reader = request.state.database.engine().execution_options(
         isolation_level="READ COMMITTED",
-        execution_options={"postgresql_readonly": True},
+        postgresql_readonly=True,
     )
-    try:
-        with engine.begin() as connection:
-            counts = {level: count for level, count in connection.execute(statement)}
-    finally:
-        engine.dispose()
+    with reader.begin() as connection:
+        counts = {level: count for level, count in connection.execute(statement)}
 
     return [OpenTicketCount(level=level, count=counts.get(level, 0)) for level in (1, 2, 3)]

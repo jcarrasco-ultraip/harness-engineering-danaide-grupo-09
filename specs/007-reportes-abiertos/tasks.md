@@ -2,34 +2,20 @@
 
 [Spec](spec.md) · [Plan](plan.md) · [Forma de trabajo](../../constitution.md#forma-de-trabajo)
 
-T01 parte de `MDA-7-reportes-abiertos` con la base indicada en el plan.
-T02 parte de la rama de fase una vez integrada T01. Cada tarea tiene su
-propia rama y un PR hacia `MDA-7-reportes-abiertos` con sus dependencias.
+Los PRs apuntan a `MDA-7-reportes-abiertos` (#59). T02 incorpora T01 en
+su rama y se integra después de T01.
 
 | Tarea | Depende de | Entrega y validación | Criterios |
 | --- | --- | --- | --- |
 | T01 — Publicar el reporte para operaciones | — | Implementar `GET /reports/open-tickets-by-level`, autorizar antes de validar los parámetros y devolver el agregado global de abiertos. Probar el contrato HTTP, las denegaciones, los datos de distintos clientes y los niveles sin tickets. | R1, R2, R3, R4, R5 |
 | T02 — Verificar consistencia y solo lectura | T01 | Validar un cambio concurrente coordinado en PostgreSQL y comparar las filas completas antes y después de cada consulta. Ejercitar el reporte durante el ciclo de vida de los tickets y correr la regresión completa. | R6, R7 · regresión de R1–R5 |
 
-## Estado de las tareas
-
-Ambas ramas incluyen la fase actualizada en `3a89a67`, con MDA-10 en `17de695`.
-Las tareas están implementadas en sus PRs y pendientes de integración en la fase.
-Las casillas siguientes reflejan lo incorporado a esta rama de fase.
-
-| Tarea | PR | Commit sincronizado | Estado actual |
-| --- | --- | --- | --- |
-| T01 | [#60](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60) | `1366a67` | Abierto, sin aprobación; Ruff falla en CI. |
-| T02 | [#61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61) | `5169004` | Abierto, sin aprobación; Ruff falla en CI. Integrar después de T01. |
-
-Antes de marcar el cierre: resolver CI, obtener la revisión requerida,
-integrar T01 y T02 en orden y ejecutar el verificador de cierre sobre la fase.
+Las casillas reflejan la integración en la rama de fase.
 
 ## T01 — Publicar el reporte para operaciones
 
 - [ ] **R1.** Probar ausencia de sesión, credencial malformada, token desconocido
-  y sesión vencida,
-  con y sin parámetros. Exigir 401 con el desafío Bearer y sin datos del reporte.
+  y sesión vencida, con y sin parámetros. Exigir 401 con el desafío Bearer y sin datos del reporte.
 - [ ] **R2.** Probar un cliente y soporte autenticados, con y sin parámetros.
   Exigir 403 sin datos del reporte y verificar que operaciones siga recibiendo
   las denegaciones vigentes en las rutas de tickets.
@@ -43,6 +29,11 @@ integrar T01 y T02 en orden y ejecutar el verificador de cierre sobre la fase.
 - [ ] **R5.** Comparar el cuerpo completo con los tres pares `level` y `count`,
   en orden del 1 al 3, con cantidades enteras. Probar un nivel vacío y una
   base sin tickets. Verificar que OpenAPI documente el contrato y acceso Bearer.
+
+**Evidencia de T01.** Ruff de CI detectó dos F401 antes de la corrección
+y luego aprobó. PostgreSQL aislado, un proceso: 11 pruebas y 19 subpruebas
+en 1,96 s, con R1–R5 y regresión de permisos de tickets en el
+[PR #60](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60).
 
 ## T02 — Verificar consistencia y solo lectura
 
