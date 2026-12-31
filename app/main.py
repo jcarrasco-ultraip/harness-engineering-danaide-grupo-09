@@ -14,6 +14,7 @@ from app.auth import InvalidCredentials, authenticate_and_create_session, sessio
 from app.database import Database, get_database_url
 from app.http import ConfidentialityMiddleware, INTERNAL_ERROR_RESPONSE, configure_http_logging
 from app.tickets import router as tickets_router
+from app.sla_compliance_report import register_sla_compliance_report
 
 
 @asynccontextmanager
@@ -26,6 +27,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, int | Database]]:
         database.close()
 
 
+register_sla_compliance_report()
 app = FastAPI(title="Mesa de Ayuda", lifespan=lifespan, responses={500: INTERNAL_ERROR_RESPONSE})
 app.add_middleware(ConfidentialityMiddleware)
 app.include_router(tickets_router)
