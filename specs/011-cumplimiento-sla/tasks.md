@@ -15,7 +15,7 @@ reportes de MDA-7 disponible según el [plan](plan.md#base-y-dependencias).
 
 ## T01 — Selección y estado histórico
 
-[PR #63](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/63) en borrador, SHA validado `556dac8`.
+[PR #63](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/63) listo para revisión, SHA validado `556dac8`.
 La prueba corregida detectó el intercambio de los dos tickets en una variante descartable de la consulta.
 R5–R6 y regresión MDA-4 en PostgreSQL aislado, 32 pruebas y 4 subpruebas en 1,26 s (serie).
 CI aprobada con 418 pruebas y 116 subpruebas en 23,30 s (4 procesos).
@@ -32,7 +32,7 @@ CI aprobada con 418 pruebas y 116 subpruebas en 23,30 s (4 procesos).
 
 ## T02 — Recuentos y porcentaje
 
-[PR #64](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/64) en borrador, SHA revisado `5ac66da`.
+[PR #64](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/64) listo para revisión, SHA revisado `5ac66da`.
 La prueba inicial falló al importar el módulo ausente según la evidencia del PR.
 R7–R10 y regresión MDA-4 en PostgreSQL aislado, 31 pruebas y 4 subpruebas en 1,21 s (serie).
 CI aprobada con 417 pruebas y 116 subpruebas en 25,20 s (4 procesos).
