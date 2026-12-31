@@ -72,7 +72,7 @@ de fase con ambas tareas integradas.
 
 ## T03 — Verificar el flujo completo con MDA-6
 
-- [ ] **R1 y R2.** Antes del primer ciclo, comprobar en el detalle ambos
+- [x] **R1 y R2.** Antes del primer ciclo, comprobar en el detalle ambos
   incumplimientos calculados, marcas falsas, nivel 1 y asignación vigente.
   Identificar el ticket en las filas y el total del filtro por ambas marcas
   falsas. Después de las consultas iniciales, insertar en la base un segundo
@@ -82,21 +82,22 @@ de fase con ambas tareas integradas.
   del ciclo, verificar las dos marcas verdaderas, nivel 2 y asignación
   nula en detalle y listado. Comprobar por filas y totales la salida del
   filtro de marcas falsas y la entrada al de marcas verdaderas.
-- [ ] **R1.** Verificar desde otra conexión el mismo resultado en el
+- [x] **R1.** Verificar desde otra conexión el mismo resultado en el
   segundo ticket vencido antes de consultarlo por HTTP. Ejecutar la CLI
   por segunda vez y comprobar que ambos tickets conservan las marcas, el
   nivel 2 y la asignación nula.
-- [ ] **R6 y R7.** Contrastar el detalle, las filas y los totales visibles
+- [x] **R6 y R7.** Contrastar el detalle, las filas y los totales visibles
   para soporte y las filas y totales de cada cliente antes del primer
   ciclo (solo el primer ticket) y después de cada ciclo (ambos). Conservar el aislamiento por cliente al
   pasar del filtro por marcas falsas al de verdaderas.
-- [ ] **Contrato y documentación.** Comprobar juntos los esquemas de
+- [x] **Contrato y documentación.** Comprobar juntos los esquemas de
   respuesta de T01 y los parámetros de T02 en OpenAPI. Documentar en el
   README ejemplos de consulta con las marcas.
-- [ ] **Evidencia.** Registrar el resultado inicial de la prueba sobre
-  T01 y T02 integradas. Si ya pasa, conservar ese resultado sin provocar
-  un fallo artificial, como en [MDA-9](../009-cierre-basico/tasks.md).
-  Adjuntar la comprobación de los dos ciclos y la suite completa.
+- [x] **Evidencia.** La integración y OpenAPI pasaron desde la primera ejecución.
+  El primer ciclo escaló ambos tickets y el segundo conservó las filas.
+  En serie, T03 pasó en 12,14 s. Con PostgreSQL aislado y cuatro procesos,
+  MDA-10 pasó 16 pruebas y 56 subpruebas en 22,67 s y la suite completa
+  pasó 410 pruebas y 125 subpruebas en 100,83 s. [PR #58](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/58).
 
 ## Evidencia y entrega
 
