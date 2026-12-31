@@ -60,6 +60,7 @@ def insert_tickets(engine: Engine, tickets: list[dict]) -> list[dict]:
         "closed_at": None,
         "first_response_at": None,
         "first_response_text": None,
+        "first_response_author_id": None,
         "first_response_breach_marked": False,
         "resolution_breach_marked": False,
     }

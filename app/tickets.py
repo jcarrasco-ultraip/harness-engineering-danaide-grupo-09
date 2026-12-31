@@ -505,6 +505,7 @@ def close_ticket(engine: RequestEngine, support_level: SupportLevel, id: TicketI
     },
 )
 def register_first_response(
+    identity: TicketIdentity,
     engine: RequestEngine,
     support_level: SupportLevel,
     id: TicketId,
@@ -518,7 +519,11 @@ def register_first_response(
         registered_at = connection.execute(
             Ticket.__table__.update()
             .where(Ticket.id == id)
-            .values(first_response_text=payload.text, first_response_at=func.clock_timestamp())
+            .values(
+                first_response_text=payload.text,
+                first_response_at=func.clock_timestamp(),
+                first_response_author_id=identity.identity_id,
+            )
             .returning(Ticket.first_response_at)
         ).scalar_one()
 

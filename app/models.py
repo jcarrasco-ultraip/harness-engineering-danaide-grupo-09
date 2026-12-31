@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     FetchedValue,
     Identity as IdentityGenerator,
+    Index,
     SmallInteger,
     String,
     Text,
@@ -125,6 +126,10 @@ class Ticket(Base):
             "(first_response_text IS NULL) = (first_response_at IS NULL)",
             name="ck_tickets_first_response_pair",
         ),
+        CheckConstraint(
+            "first_response_author_id IS NULL OR first_response_at IS NOT NULL",
+            name="ck_tickets_first_response_author",
+        ),
     )
 
     id: Mapped[int] = mapped_column(
@@ -169,6 +174,9 @@ class Ticket(Base):
         nullable=False,
         server_default=false(),
     )
+    first_response_author_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("identities.id", name="fk_tickets_first_response_author", ondelete="RESTRICT"),
+    )
     first_response_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     first_response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -184,3 +192,18 @@ class Ticket(Base):
     resolution_breach_marked: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=false(),
     )
+
+
+class TicketResponse(Base):
+    __tablename__ = "ticket_responses"
+    __table_args__ = (Index("ix_ticket_responses_history", "ticket_id", "registered_at", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, IdentityGenerator(), primary_key=True)
+    ticket_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("tickets.id", name="fk_responses_ticket", ondelete="RESTRICT"),
+    )
+    author_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("identities.id", name="fk_responses_author", ondelete="RESTRICT"),
+    )
+    text: Mapped[str] = mapped_column(Text)
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

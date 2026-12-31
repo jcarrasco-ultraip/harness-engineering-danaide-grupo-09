@@ -113,8 +113,24 @@ def seeded_auth_engine(seed_rows: dict[Table, list[dict]], isolated_engine: Engi
 
 
 @pytest.fixture
+def agents(seeded_auth_engine: Engine) -> dict[str, int]:
+    with seeded_auth_engine.begin() as connection:
+        connection.execute(Identity.__table__.insert(), [
+            {"username": name, "role": "support", "support_level": level, "password_hash": "unused"}
+            for name, level in (("nivel-dos", 2), ("nivel-tres", 3))
+        ])
+        return dict(connection.execute(select(Identity.username, Identity.id)).all())
+
+
+@pytest.fixture
 def client_headers(seeded_auth_engine: Engine) -> dict[str, str]:
     return session_for(seeded_auth_engine, "cliente-10001")
+
+
+@pytest.fixture
+def support_id(seeded_auth_engine: Engine) -> int:
+    with seeded_auth_engine.connect() as connection:
+        return connection.execute(select(Identity.id).where(Identity.username == "soporte-demo")).scalar_one()
 
 
 @pytest.fixture
