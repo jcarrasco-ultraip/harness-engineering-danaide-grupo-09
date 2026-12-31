@@ -51,7 +51,7 @@ CI aprobada con 417 pruebas y 116 subpruebas en 25,20 s (4 procesos).
 
 ## T03 — Contrato HTTP y regresión
 
-[PR #65](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/65) en borrador, SHA validado `e13e32b`.
+[PR #65](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/65) listo para revisión, SHA validado `e13e32b`.
 Antes de implementar, la ruta devolvía 404 y faltaba en OpenAPI.
 Con #60, #63 y #64 en una copia aislada, pasaron 111 pruebas y 49 subpruebas en 7,99 s (serie).
 La suite completa local pasó con 445 pruebas y 161 subpruebas en 18,36 s (4 procesos).
