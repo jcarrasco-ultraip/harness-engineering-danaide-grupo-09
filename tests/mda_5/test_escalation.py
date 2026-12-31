@@ -1,10 +1,9 @@
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from time import monotonic, sleep
 
 import pytest
 from auth_helpers import session_headers, ticket_rows
-from sqlalchemy import select, text, update
+from sqlalchemy import update
+from ticket_concurrency import queue_ticket_mutations
 
 from app.main import app
 from app.models import Identity, Ticket
@@ -204,40 +203,13 @@ def test_r9_lower_level_agent_can_read_but_cannot_modify_after_escalation(escala
     assert ticket_rows(engine) == before
 
 
-def _wait_for_blocked_request(observer, blocker_pid, request):
-    blocked_pid = text(
-        "SELECT pid FROM pg_stat_activity "
-        "WHERE datname = current_database() AND :blocker = ANY(pg_blocking_pids(pid))"
-    )
-    deadline = monotonic() + 10
-    while monotonic() < deadline:
-        pid = observer.scalar(blocked_pid, {"blocker": blocker_pid})
-        if pid is not None:
-            return pid
-        if request.done():
-            pytest.fail(f"Request finished without waiting for the ticket lock: {request.result().status_code}")
-        sleep(0.01)
-    pytest.fail(f"No request was observed waiting for PostgreSQL backend {blocker_pid}")
-
-
 def _queue_ticket_mutations(escalation_context, first, second):
     client, engine, headers, ticket_id = escalation_context
-    with pytest.MonkeyPatch.context() as env, ThreadPoolExecutor(max_workers=2) as executor:
-        # Bound PostgreSQL waits even if a worker cannot be cancelled.
-        env.setenv("PGOPTIONS", "-c statement_timeout=30s")
-        with engine.begin() as holder, engine.connect().execution_options(isolation_level="AUTOCOMMIT") as observer:
-            holder.execute(select(Ticket.id).where(Ticket.id == ticket_id).with_for_update())
-            blocker = holder.scalar(text("SELECT pg_backend_pid()"))
-            requests = []
-            # Confirm that each request waits behind the previous locker before releasing the row.
-            for action in (first, second):
-                request = executor.submit(
-                    client.post, f"/tickets/{ticket_id}/{action}", headers=headers, json=_MUTATION_BODIES[action]
-                )
-                requests.append(request)
-                blocker = _wait_for_blocked_request(observer, blocker, request)
-
-        return tuple(request.result(timeout=10) for request in requests)
+    return queue_ticket_mutations(
+        client, engine, ticket_id,
+        (first, headers, _MUTATION_BODIES[first]),
+        (second, headers, _MUTATION_BODIES[second]),
+    )
 
 
 def test_r7_concurrent_requests_to_same_level_escalate_once(escalation_context):
