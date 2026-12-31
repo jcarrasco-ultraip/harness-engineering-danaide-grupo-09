@@ -133,6 +133,12 @@ def client_headers(seeded_auth_engine: Engine) -> dict[str, str]:
 
 
 @pytest.fixture
+def support_id(seeded_auth_engine: Engine) -> int:
+    with seeded_auth_engine.connect() as connection:
+        return connection.execute(select(Identity.id).where(Identity.username == "soporte-demo")).scalar_one()
+
+
+@pytest.fixture
 def support_headers(seeded_auth_engine: Engine) -> dict[str, str]:
     return session_for(seeded_auth_engine, "soporte-demo")
 
