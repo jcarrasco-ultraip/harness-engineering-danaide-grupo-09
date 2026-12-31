@@ -2,34 +2,20 @@
 
 [Spec](spec.md) · [Plan](plan.md) · [Forma de trabajo](../../constitution.md#forma-de-trabajo)
 
-T01 parte de `MDA-7-reportes-abiertos` con la base indicada en el plan.
-La base de T02 figura en su sección. Cada tarea tiene su propia rama y un
-PR hacia `MDA-7-reportes-abiertos` con sus dependencias.
+Los PRs apuntan a `MDA-7-reportes-abiertos` (#59). T02 incorpora T01 en
+su rama y se integra después de T01.
 
 | Tarea | Depende de | Entrega y validación | Criterios |
 | --- | --- | --- | --- |
 | T01 — Publicar el reporte para operaciones | — | Implementar `GET /reports/open-tickets-by-level`, autorizar antes de validar los parámetros y devolver el agregado global de abiertos. Probar el contrato HTTP, las denegaciones, los datos de distintos clientes y los niveles sin tickets. | R1, R2, R3, R4, R5 |
 | T02 — Verificar consistencia y solo lectura | T01 | Validar un cambio concurrente coordinado en PostgreSQL y comparar las filas completas antes y después de cada consulta. Ejercitar el reporte durante el ciclo de vida de los tickets y correr la regresión completa. | R6, R7 · regresión de R1–R5 |
 
-## Estado de las tareas
-
-Ambas ramas incluyen la fase actualizada en `3a89a67`, con MDA-10 en `17de695`.
-Las tareas están implementadas en sus PRs y pendientes de integración en la fase.
-Las casillas siguientes reflejan lo incorporado a esta rama de fase.
-
-| Tarea | PR | Commit sincronizado | Estado actual |
-| --- | --- | --- | --- |
-| T01 | [#60](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60) | `1366a67` | Abierto, sin aprobación; Ruff falla en CI. |
-| T02 | [#61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61) | `5169004` | Abierto, sin aprobación; Ruff falla en CI. Integrar después de T01. |
-
-Antes de marcar el cierre: resolver CI, obtener la revisión requerida,
-integrar T01 y T02 en orden y ejecutar el verificador de cierre sobre la fase.
+Las casillas reflejan la integración en la rama de fase.
 
 ## T01 — Publicar el reporte para operaciones
 
 - [ ] **R1.** Probar ausencia de sesión, credencial malformada, token desconocido
-  y sesión vencida,
-  con y sin parámetros. Exigir 401 con el desafío Bearer y sin datos del reporte.
+  y sesión vencida, con y sin parámetros. Exigir 401 con el desafío Bearer y sin datos del reporte.
 - [ ] **R2.** Probar un cliente y soporte autenticados, con y sin parámetros.
   Exigir 403 sin datos del reporte y verificar que operaciones siga recibiendo
   las denegaciones vigentes en las rutas de tickets.
@@ -44,14 +30,14 @@ integrar T01 y T02 en orden y ejecutar el verificador de cierre sobre la fase.
   en orden del 1 al 3, con cantidades enteras. Probar un nivel vacío y una
   base sin tickets. Verificar que OpenAPI documente el contrato y acceso Bearer.
 
+**Evidencia de T01.** Ruff de CI detectó dos F401 antes de la corrección
+y luego aprobó. PostgreSQL aislado, un proceso: 11 pruebas y 19 subpruebas
+en 1,96 s, con R1–R5 y regresión de permisos de tickets en el
+[PR #60](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60).
+
 ## T02 — Verificar consistencia y solo lectura
 
-La rama de T02 incorpora T01 actualizada en `ebb1749` y la base de
-MDA-10 `3becb31`. El [PR #61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61)
-apunta a `MDA-7-reportes-abiertos` y se integra después del
-[PR #60 de T01](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60).
-
-- [x] **R6.** Coordinar una lectura HTTP y una conexión escritora independiente,
+- [ ] **R6.** Coordinar una lectura HTTP y una conexión escritora independiente,
   siguiendo el patrón de [paginación](../../tests/test_ticket_pagination.py).
   Después de la primera lectura de tickets del GET, confirmar en una sola
   transacción un alta, un escalamiento y un cierre que cambien las tres cantidades.
@@ -61,12 +47,12 @@ apunta a `MDA-7-reportes-abiertos` y se integra después del
   de solo lectura con `READ COMMITTED`. Exigir (0, 2, 0) en la respuesta
   en curso y (1, 0, 1) en la siguiente.
   Acotar las esperas y retirar el enganche de prueba al terminar.
-- [x] **R7.** Con el verificador detenido y vencimientos pendientes de primera
+- [ ] **R7.** Con el verificador detenido y vencimientos pendientes de primera
   respuesta y resolución, comparar todas las filas y columnas de tickets antes
   y después de cada GET que devuelva 200, 401, 403 o 422. Leer desde una conexión
   independiente y verificar que las marcas pendientes y los niveles se conserven.
   Comprobar que los rechazos no ejecuten el agregado.
-- [x] **Regresión.** Consultar el reporte antes y después de crear tickets,
+- [ ] **Regresión.** Consultar el reporte antes y después de crear tickets,
   registrar la primera respuesta, escalar manualmente y cerrar. Preparar
   soporte sintético con nivel suficiente para cerrar el ticket escalado,
   como en [MDA-9](../../tests/mda_9/test_close.py). Hacer que otro
@@ -74,14 +60,6 @@ apunta a `MDA-7-reportes-abiertos` y se integra después del
   con `python -m app.sla_worker --once`. Comprobar que el recuento cambie al
   nivel confirmado y que el cierre quite el ticket del recuento. La primera
   respuesta conserva la cantidad.
-
-### Evidencia de T02
-
-R6 y R7 detectaron las variantes descartables de lecturas inconsistentes y escritura persistida.
-Tras sincronizar con MDA-10, la suite completa en PostgreSQL aislado aprobó
-423 pruebas y 69 subpruebas en 20,25 s con cuatro procesos, incluidos R1–R7 y el worker real.
-La evidencia detallada, los controles negativos y la validación vigente están en el
-[PR #61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61).
 
 ## Evidencia e integración
 
