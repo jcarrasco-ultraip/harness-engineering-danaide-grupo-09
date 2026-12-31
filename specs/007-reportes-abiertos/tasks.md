@@ -2,34 +2,20 @@
 
 [Spec](spec.md) · [Plan](plan.md) · [Forma de trabajo](../../constitution.md#forma-de-trabajo)
 
-T01 parte de `MDA-7-reportes-abiertos` con la base indicada en el plan.
-T02 parte de la rama de fase una vez integrada T01. Cada tarea tiene su
-propia rama y un PR hacia `MDA-7-reportes-abiertos` con sus dependencias.
+Los PRs apuntan a `MDA-7-reportes-abiertos` (#59). T02 incorpora T01 en
+su rama y se integra después de T01.
 
 | Tarea | Depende de | Entrega y validación | Criterios |
 | --- | --- | --- | --- |
 | T01 — Publicar el reporte para operaciones | — | Implementar `GET /reports/open-tickets-by-level`, autorizar antes de validar los parámetros y devolver el agregado global de abiertos. Probar el contrato HTTP, las denegaciones, los datos de distintos clientes y los niveles sin tickets. | R1, R2, R3, R4, R5 |
 | T02 — Verificar consistencia y solo lectura | T01 | Validar un cambio concurrente coordinado en PostgreSQL y comparar las filas completas antes y después de cada consulta. Ejercitar el reporte durante el ciclo de vida de los tickets y correr la regresión completa. | R6, R7 · regresión de R1–R5 |
 
-## Estado de las tareas
-
-Ambas ramas incluyen la fase actualizada en `3a89a67`, con MDA-10 en `17de695`.
-Las tareas están implementadas en sus PRs y pendientes de integración en la fase.
-Las casillas siguientes reflejan lo incorporado a esta rama de fase.
-
-| Tarea | PR | Commit sincronizado | Estado actual |
-| --- | --- | --- | --- |
-| T01 | [#60](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60) | `1366a67` | Abierto, sin aprobación; Ruff falla en CI. |
-| T02 | [#61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61) | `5169004` | Abierto, sin aprobación; Ruff falla en CI. Integrar después de T01. |
-
-Antes de marcar el cierre: resolver CI, obtener la revisión requerida,
-integrar T01 y T02 en orden y ejecutar el verificador de cierre sobre la fase.
+Las casillas reflejan la integración en la rama de fase.
 
 ## T01 — Publicar el reporte para operaciones
 
 - [ ] **R1.** Probar ausencia de sesión, credencial malformada, token desconocido
-  y sesión vencida,
-  con y sin parámetros. Exigir 401 con el desafío Bearer y sin datos del reporte.
+  y sesión vencida, con y sin parámetros. Exigir 401 con el desafío Bearer y sin datos del reporte.
 - [ ] **R2.** Probar un cliente y soporte autenticados, con y sin parámetros.
   Exigir 403 sin datos del reporte y verificar que operaciones siga recibiendo
   las denegaciones vigentes en las rutas de tickets.
@@ -43,6 +29,11 @@ integrar T01 y T02 en orden y ejecutar el verificador de cierre sobre la fase.
 - [ ] **R5.** Comparar el cuerpo completo con los tres pares `level` y `count`,
   en orden del 1 al 3, con cantidades enteras. Probar un nivel vacío y una
   base sin tickets. Verificar que OpenAPI documente el contrato y acceso Bearer.
+
+**Evidencia de T01.** Ruff de CI aprobó y el perfil ampliado volvió a los
+31 diagnósticos de la base tras corregir el orden de imports. R1–R5 y permisos
+de tickets aprobaron 11 pruebas y 19 subpruebas en 0,77 s, en un proceso con
+PostgreSQL aislado. [PR #60](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60).
 
 ## T02 — Verificar consistencia y solo lectura
 
@@ -69,23 +60,3 @@ integrar T01 y T02 en orden y ejecutar el verificador de cierre sobre la fase.
   con `python -m app.sla_worker --once`. Comprobar que el recuento cambie al
   nivel confirmado y que el cierre quite el ticket del recuento. La primera
   respuesta conserva la cantidad.
-
-## Evidencia e integración
-
-Escribir primero las pruebas en `tests/mda_7/` con nombres
-`test_r<n>_<comportamiento>`, al menos una por criterio. Usar PostgreSQL
-aislado con el perfil `test` de Docker Compose y datos sintéticos. Registrar
-el fallo esperado antes de implementar, la prueba exitosa después del cambio
-y la regresión afectada. Cuando una prueba de T02 ya pase sobre T01, registrar
-ese resultado y comprobar que detecte una regresión en una copia local
-descartable. Para R6, probar tres lecturas independientes bajo `READ COMMITTED`.
-Para R7, confirmar una escritura sintética desde otra conexión durante el
-GET, sin cambiar el estado HTTP esperado. Verificar que la prueba falle por
-la diferencia entre filas. Descartar las variantes antes del commit.
-
-Hacer un commit por tarea con el formato `MDA-7 Tnn: <descripción>` y adjuntar
-al PR el enlace al spec, las dependencias y la evidencia de validación. Antes
-del cierre, incorporar la base definitiva del plan, repetir la suite completa,
-Ruff y la validación de Compose, y adjuntar al PR de fase la trazabilidad de
-R1–R7. Cada PR requiere CI aprobada y revisión de otro integrante. Marcar la
-casilla del backlog al verificar el cierre en el PR de fase.

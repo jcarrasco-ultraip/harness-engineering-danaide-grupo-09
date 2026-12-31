@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from test_ticket_restart import running_api
 
+from app import auth
 from app.main import app
 from app.models import Identity, Session
-import app.tickets as ticket_module
 
 
 PASSWORD_MARKER = "SYNTHETIC_PRIVATE_PASSWORD_T20"
@@ -172,12 +172,20 @@ def test_r3_r4_r8_r14_ticket_errors_and_logs_protect_private_data(auth_context, 
     assert_private_values_absent(server_logs(caplog), private_values)
 
 
-@pytest.mark.parametrize(("method", "path"), [("POST", "/tickets"), ("GET", "/tickets"), ("GET", "/tickets/1")])
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/tickets"),
+        ("GET", "/tickets"),
+        ("GET", "/tickets/1"),
+        ("GET", "/reports/open-tickets-by-level"),
+    ],
+)
 def test_r3_unexpected_session_errors_do_not_expose_exception_details(monkeypatch, caplog, method, path):
     def failing_lookup(_engine, _token):
         raise RuntimeError(f"{DESCRIPTION_MARKER}; {PASSWORD_MARKER}; {RUNTIME_SECRET}")
 
-    monkeypatch.setattr(ticket_module, "find_active_session_identity", failing_lookup)
+    monkeypatch.setattr(auth, "find_active_session_identity", failing_lookup)
     caplog.set_level(logging.INFO)
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.request(
