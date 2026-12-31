@@ -30,10 +30,10 @@ Las casillas reflejan la integración en la rama de fase.
   en orden del 1 al 3, con cantidades enteras. Probar un nivel vacío y una
   base sin tickets. Verificar que OpenAPI documente el contrato y acceso Bearer.
 
-**Evidencia de T01.** Ruff de CI detectó dos F401 antes de la corrección
-y luego aprobó. PostgreSQL aislado, un proceso: 11 pruebas y 19 subpruebas
-en 1,96 s, con R1–R5 y regresión de permisos de tickets en el
-[PR #60](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60).
+**Evidencia de T01.** Ruff de CI aprobó y el perfil ampliado volvió a los
+31 diagnósticos de la base tras corregir el orden de imports. R1–R5 y permisos
+de tickets aprobaron 11 pruebas y 19 subpruebas en 0,77 s, en un proceso con
+PostgreSQL aislado. [PR #60](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/60).
 
 ## T02 — Verificar consistencia y solo lectura
 
@@ -65,23 +65,3 @@ en 1,96 s, con R1–R5 y regresión de permisos de tickets en el
 fallar R7 con HTTP 401. Sin la variante, PostgreSQL aislado en un proceso
 aprobó 63 pruebas y 23 subpruebas en 14,85 s, incluido el worker real y la
 regresión de autenticación y confidencialidad del [PR #61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61).
-
-## Evidencia e integración
-
-Escribir primero las pruebas en `tests/mda_7/` con nombres
-`test_r<n>_<comportamiento>`, al menos una por criterio. Usar PostgreSQL
-aislado con el perfil `test` de Docker Compose y datos sintéticos. Registrar
-el fallo esperado antes de implementar, la prueba exitosa después del cambio
-y la regresión afectada. Cuando una prueba de T02 ya pase sobre T01, registrar
-ese resultado y comprobar que detecte una regresión en una copia local
-descartable. Para R6, probar tres lecturas independientes bajo `READ COMMITTED`.
-Para R7, confirmar una escritura sintética desde otra conexión durante el
-GET, sin cambiar el estado HTTP esperado. Verificar que la prueba falle por
-la diferencia entre filas. Descartar las variantes antes del commit.
-
-Hacer un commit por tarea con el formato `MDA-7 Tnn: <descripción>` y adjuntar
-al PR el enlace al spec, las dependencias y la evidencia de validación. Antes
-del cierre, incorporar la base definitiva del plan, repetir la suite completa,
-Ruff y la validación de Compose, y adjuntar al PR de fase la trazabilidad de
-R1–R7. Cada PR requiere CI aprobada y revisión de otro integrante. Marcar la
-casilla del backlog al verificar el cierre en el PR de fase.
