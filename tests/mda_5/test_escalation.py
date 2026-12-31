@@ -254,6 +254,7 @@ def test_r9_escalation_rejects_ticket_closed_while_waiting(escalation_context):
     assert ticket_rows(engine)[0]._mapping == {
         **before,
         "status": "cerrado",
+        "reporter_name": None, "reporter_contact": None,
         "closed_at": datetime.fromisoformat(closed.json()["closed_at"]),
     }
 

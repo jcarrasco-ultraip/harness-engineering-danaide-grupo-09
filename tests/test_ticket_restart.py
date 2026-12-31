@@ -73,7 +73,7 @@ def test_r16_ticket_survives_api_restart(
         created = client.post("/tickets", headers=headers, json=valid_ticket_payload)
         assert created.status_code == 201
         expected = created.json()
-        assert set(expected) == set(valid_ticket_payload) | {
+        assert set(expected) == (set(valid_ticket_payload) - {"reporter_name", "reporter_contact"}) | {
             "id", "created_at", "status", "assignee_id", "level"
         }
 
