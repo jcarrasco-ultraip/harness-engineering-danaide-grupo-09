@@ -32,7 +32,7 @@ from app.auth import (
 from app.catalogs import CATEGORY_NAMES, TICKET_PRIORITIES
 from app.http import INTERNAL_ERROR_CODE
 from app.http import coded_error_content as _coded_error_content
-from app.models import Category, Client, Ticket
+from app.models import Category, Client, Identity, Ticket
 from app.sla import SlaStatus, evaluate_sla
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 _TICKET_NOT_FOUND = "ticket_not_found"
 _TICKET_CREATION_FAILED = "ticket_creation_failed"
 _TICKET_CLOSED = "ticket_closed"
+_ASSIGNMENT_CONFLICT = "assignment_conflict"
 _INVALID_LEVEL_TRANSITION = "invalid_level_transition"
 _FIRST_RESPONSE_EXISTS = "first_response_exists"
 _FIRST_RESPONSE_REQUIRED = "first_response_required"
@@ -164,6 +165,20 @@ class TicketReadResponse(TicketResponse):
         )
 
 
+AssigneeId = Annotated[int, Field(gt=0, le=_MAX_BIGINT)]
+
+
+class AssignmentRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    expected_assignee_id: AssigneeId | None = Field(description="Observed assignee ID, or null if unassigned.")
+    assignee_id: AssigneeId | None = Field(description="New support agent ID, or null to unassign.")
+
+
+class AssignmentResponse(BaseModel):
+    assignee_id: AssigneeId | None
+
+
 class EscalationRequest(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -265,6 +280,10 @@ async def read_response_text(request: Request, _support_level: SupportLevel) -> 
 
 async def read_escalation(request: Request, _support_level: SupportLevel) -> EscalationRequest:
     return await _read_support_body(request, EscalationRequest)
+
+
+async def read_assignment(request: Request, _support_level: SupportLevel) -> AssignmentRequest:
+    return await _read_support_body(request, AssignmentRequest)
 
 
 def _validate_ticket_creation(
@@ -416,7 +435,7 @@ TicketId = Annotated[
 
 def _lock_open_ticket(connection: Connection, ticket_id: int, support_level: int) -> Row:
     ticket = connection.execute(
-        select(Ticket.level, Ticket.status, Ticket.first_response_at)
+        select(Ticket.level, Ticket.status, Ticket.first_response_at, Ticket.assignee_id)
         .where(Ticket.id == ticket_id)
         .with_for_update()
     ).one_or_none()
@@ -427,6 +446,60 @@ def _lock_open_ticket(connection: Connection, ticket_id: int, support_level: int
     if ticket.status != "abierto":
         raise HTTPException(status_code=409, detail={"code": _TICKET_CLOSED})
     return ticket
+
+
+@router.post(
+    "/{id}/assign",
+    responses={
+        404: {"description": "Ticket not found.", "content": _coded_error_content(_TICKET_NOT_FOUND)},
+        409: {
+            "description": "The ticket is closed or its assignment has changed.",
+            "content": _coded_error_content(_TICKET_CLOSED, _ASSIGNMENT_CONFLICT),
+        },
+        422: {"model": TicketCreationValidationError, "description": "Invalid assignment or ticket ID."},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": AssignmentRequest.model_json_schema()}},
+        },
+    },
+)
+def assign_ticket(
+    engine: RequestEngine,
+    support_level: SupportLevel,
+    id: TicketId,
+    payload: Annotated[AssignmentRequest, Depends(read_assignment)],
+) -> AssignmentResponse:
+    """Assign, reassign or unassign an open ticket if the observed assignment still matches."""
+    with engine.begin() as connection:
+        ticket = _lock_open_ticket(connection, id, support_level)
+        if ticket.assignee_id != payload.expected_assignee_id:
+            raise HTTPException(status_code=409, detail={"code": _ASSIGNMENT_CONFLICT})
+
+        assignee_id = payload.assignee_id
+        if assignee_id is not None:
+            eligible = connection.scalar(
+                select(Identity.id).where(
+                    Identity.id == assignee_id,
+                    Identity.role == "support",
+                    Identity.support_level >= ticket.level,
+                ).with_for_update(read=True)
+            )
+            if eligible is None:
+                raise RequestValidationError([
+                    {"type": "value_error", "loc": ("body", "assignee_id"), "msg": "Invalid assignee"}
+                ])
+
+        if ticket.assignee_id != assignee_id:
+            assignee_id = connection.execute(
+                Ticket.__table__.update()
+                .where(Ticket.id == id)
+                .values(assignee_id=assignee_id)
+                .returning(Ticket.assignee_id)
+            ).scalar_one()
+
+    return AssignmentResponse(assignee_id=assignee_id)
 
 
 @router.post(
