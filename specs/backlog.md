@@ -94,7 +94,7 @@ Los acuses manuales y las notas internas quedan como [mejoras propuestas](#mejor
   el marcado sin ascenso conserve al responsable.
 
 - [ ] **012 — MDA-12: Respuestas posteriores e historial.**
-  [Historia](#mda-12--respuestas-posteriores-e-historial).
+  [Historia](#mda-12--respuestas-posteriores-e-historial) → [spec](012-respuestas-historial/spec.md).
   Acordar quién puede responder según el nivel y la asignación, y qué puede
   ver cada rol. Preservar el aislamiento entre clientes y la primera
   respuesta con su fecha de SLA según MDA-8. Acordar cómo mostrar las
