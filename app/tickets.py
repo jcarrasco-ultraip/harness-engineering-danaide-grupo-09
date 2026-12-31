@@ -22,6 +22,7 @@ from sqlalchemy import Engine, Select, case, func, select
 from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError
 
+from app import models
 from app.auth import (
     ACCESS_ERROR_RESPONSES,
     FORBIDDEN_CODE,
@@ -42,6 +43,7 @@ _TICKET_CLOSED = "ticket_closed"
 _ASSIGNMENT_CONFLICT = "assignment_conflict"
 _INVALID_LEVEL_TRANSITION = "invalid_level_transition"
 _FIRST_RESPONSE_EXISTS = "first_response_exists"
+_FIRST_RESPONSE_REQUIRED = "first_response_required"
 _RECEIPT_MESSAGE = "Recibimos tu solicitud."
 _MAX_BIGINT = 2**63 - 1
 _DATE_FILTER_PATTERN = re.compile(
@@ -212,6 +214,10 @@ class FirstResponse(BaseModel):
     registered_at: datetime
 
 
+class RegisteredReply(FirstResponse):
+    author_id: int
+
+
 class SlaMetricResponse(BaseModel):
     due_at: datetime = Field(description="Original deadline in UTC.")
     status: SlaStatus = Field(description="Compliance status when the ticket was read.")
@@ -268,7 +274,7 @@ async def _read_support_body[T: BaseModel](request: Request, model: type[T]) -> 
         raise RequestValidationError([{**item, "loc": ("body", *item["loc"])} for item in errors]) from None
 
 
-async def read_first_response(request: Request, _support_level: SupportLevel) -> FirstResponseRequest:
+async def read_response_text(request: Request, _support_level: SupportLevel) -> FirstResponseRequest:
     return await _read_support_body(request, FirstResponseRequest)
 
 
@@ -559,6 +565,14 @@ def close_ticket(engine: RequestEngine, support_level: SupportLevel, id: TicketI
     return TicketClosure(status=closed.status, closed_at=closed.closed_at.astimezone(UTC))
 
 
+_RESPONSE_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {"application/json": {"schema": FirstResponseRequest.model_json_schema()}},
+    },
+}
+
+
 @router.post(
     "/{id}/first-response",
     status_code=201,
@@ -570,19 +584,14 @@ def close_ticket(engine: RequestEngine, support_level: SupportLevel, id: TicketI
         },
         422: {"model": TicketCreationValidationError, "description": "Invalid first response or ticket ID."},
     },
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {"application/json": {"schema": FirstResponseRequest.model_json_schema()}},
-        },
-    },
+    openapi_extra=_RESPONSE_BODY,
 )
 def register_first_response(
     identity: TicketIdentity,
     engine: RequestEngine,
     support_level: SupportLevel,
     id: TicketId,
-    payload: Annotated[FirstResponseRequest, Depends(read_first_response)],
+    payload: Annotated[FirstResponseRequest, Depends(read_response_text)],
 ) -> FirstResponse:
     with engine.begin() as connection:
         ticket = _lock_open_ticket(connection, id, support_level)
@@ -601,6 +610,41 @@ def register_first_response(
         ).scalar_one()
 
     return FirstResponse(text=payload.text, registered_at=registered_at.astimezone(UTC))
+
+
+@router.post(
+    "/{id}/responses",
+    status_code=201,
+    responses={
+        404: {"description": "Ticket not found.", "content": _coded_error_content(_TICKET_NOT_FOUND)},
+        409: {
+            "description": "The ticket is closed or has no first response.",
+            "content": _coded_error_content(_TICKET_CLOSED, _FIRST_RESPONSE_REQUIRED),
+        },
+        422: {"model": TicketCreationValidationError, "description": "Invalid response or ticket ID."},
+    },
+    openapi_extra=_RESPONSE_BODY,
+)
+def register_reply(
+    identity: TicketIdentity,
+    engine: RequestEngine,
+    support_level: SupportLevel,
+    id: TicketId,
+    payload: Annotated[FirstResponseRequest, Depends(read_response_text)],
+) -> RegisteredReply:
+    with engine.begin() as connection:
+        ticket = _lock_open_ticket(connection, id, support_level)
+        if ticket.first_response_at is None:
+            raise HTTPException(status_code=409, detail={"code": _FIRST_RESPONSE_REQUIRED})
+
+        replies = models.TicketResponse.__table__
+        saved = connection.execute(
+            replies.insert()
+            .values(ticket_id=id, author_id=identity.identity_id, text=payload.text, registered_at=func.clock_timestamp())
+            .returning(replies.c.text, replies.c.registered_at, replies.c.author_id)
+        ).one()
+
+    return RegisteredReply(text=saved.text, registered_at=saved.registered_at.astimezone(UTC), author_id=saved.author_id)
 
 
 class TicketListPagination(BaseModel):
