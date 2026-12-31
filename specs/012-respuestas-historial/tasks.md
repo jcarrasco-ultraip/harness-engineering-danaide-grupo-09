@@ -50,14 +50,19 @@ Con PostgreSQL aislado pasaron 12 pruebas y 12 subpruebas de MDA-12 en serie
 
 ## T03 — Consultar el historial
 
-- [ ] **R9, R10.** En `tests/mda_12/test_response_history.py`, preparar
+- [x] **R9, R10.** En `tests/mda_12/test_response_history.py`, preparar
   respuestas posteriores directamente en la base de T01, sin depender del
   POST de T02. Verificar historial vacío, exclusión del acuse, primera
   respuesta única, orden estable ante empate, autor histórico nulo y
   autores reales tras un cambio de responsable. Incluir tickets cerrados.
-- [ ] **R10–R12.** Comparar las claves exactas para soporte de nivel inferior
+- [x] **R10–R12.** Comparar las claves exactas para soporte de nivel inferior
   y cliente titular. Verificar 401, 403 y respuestas 404 idénticas para
   ticket ajeno e inexistente. Revisar OpenAPI, detalle y listado de MDA-1.
+
+**Evidencia de T03.** En T01 faltaban GET y su contrato OpenAPI.
+Con PostgreSQL aislado pasaron 6 pruebas de MDA-12 en serie (1,01 s)
+y la suite completa con cuatro procesos (451 pruebas y 170 subpruebas en 26,11 s).
+[PR #73](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/73).
 
 ## Integración y evidencia
 

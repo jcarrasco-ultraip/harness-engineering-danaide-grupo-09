@@ -1015,3 +1015,65 @@ def get_ticket(
             ),
         ),
     )
+
+
+class SupportHistoryItem(FirstResponse):
+    author_id: int | None
+
+
+class SupportHistory(BaseModel):
+    items: list[SupportHistoryItem]
+
+
+class ClientHistory(BaseModel):
+    items: list[FirstResponse]
+
+
+@router.get(
+    "/{id}/responses",
+    responses={
+        404: {
+            "description": "No ticket with that ID is visible to the authenticated identity.",
+            "content": _coded_error_content(_TICKET_NOT_FOUND),
+        },
+        422: {"model": TicketCreationValidationError, "description": "Invalid ticket ID."},
+    },
+)
+def get_response_history(
+    engine: RequestEngine,
+    identity: TicketIdentity,
+    id: TicketId,
+) -> SupportHistory | ClientHistory:
+    """Return support responses in chronological order. Only support can see author IDs."""
+    reply = models.TicketResponse
+    statement = (
+        select(
+            Ticket.first_response_text, Ticket.first_response_at, Ticket.first_response_author_id,
+            reply.text, reply.registered_at, reply.author_id,
+        )
+        .select_from(Ticket)
+        .outerjoin(reply, reply.ticket_id == Ticket.id)
+        .where(Ticket.id == id)
+        .order_by(reply.registered_at, reply.id)
+    )
+    with engine.connect() as connection:
+        rows = connection.execute(_scope_ticket_query(statement, identity)).all()
+
+    if not rows:
+        raise HTTPException(status_code=404, detail={"code": _TICKET_NOT_FOUND})
+
+    # MDA-8 stores the first response on the ticket, repeated by the outer join.
+    ticket = rows[0]
+    messages = []
+    if ticket.first_response_at is not None:
+        messages.append((ticket.first_response_text, ticket.first_response_at, ticket.first_response_author_id))
+        messages.extend((row.text, row.registered_at, row.author_id) for row in rows if row.registered_at is not None)
+
+    if identity.role == "support":
+        return SupportHistory(items=[
+            SupportHistoryItem(text=text, registered_at=at.astimezone(UTC), author_id=author)
+            for text, at, author in messages
+        ])
+    return ClientHistory(items=[
+        FirstResponse(text=text, registered_at=at.astimezone(UTC)) for text, at, _ in messages
+    ])
