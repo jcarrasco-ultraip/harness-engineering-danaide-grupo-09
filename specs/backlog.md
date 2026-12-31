@@ -85,7 +85,7 @@ MDA-8 ya cubre el acuse automático y la primera respuesta. Este tramo de
 MDA-2 abarca la gestión del responsable y las respuestas posteriores.
 Los acuses manuales y las notas internas quedan como [mejoras propuestas](#mejoras-propuestas-fuera-del-alcance-acordado).
 
-- [ ] **002 — MDA-2: Asignación y reasignación de tickets.**
+- [x] **002 — MDA-2: Asignación y reasignación de tickets.**
   [Historia original](../README.md#historias-cargadas-en-jira) → [spec](002-asignacion-tickets/spec.md).
   Como agente de soporte, quiero asignar y reasignar tickets y consultar
   quién está a cargo. Antes del spec, acordar quién puede hacerlo, qué
