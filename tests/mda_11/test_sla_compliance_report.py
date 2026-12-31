@@ -165,12 +165,14 @@ def test_r5_r6_r7_r8_r9_r11_report_exposes_only_aggregates_and_preserves_history
             first_response_text="Respuesta sintética posterior al corte",
             closed_at=CUTOFF + timedelta(minutes=2),
             status="cerrado",
+            reporter_name=None, reporter_contact=None,
         ))
         connection.execute(update(Ticket).where(Ticket.id == expired["id"]).values(
             closed_at=CUTOFF + timedelta(hours=5),
             first_response_breach_marked=True,
             resolution_breach_marked=True,
             status="cerrado",
+            reporter_name=None, reporter_contact=None,
         ))
 
     after = client.get(REPORT_PATH, headers=operations_headers, params=PERIOD)

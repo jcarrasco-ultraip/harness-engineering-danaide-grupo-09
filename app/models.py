@@ -118,6 +118,11 @@ class Ticket(Base):
     __tablename__ = "tickets"
     __table_args__ = (
         CheckConstraint(
+            "(reporter_name IS NULL AND reporter_contact IS NULL) OR "
+            "(status = 'abierto' AND reporter_name IS NOT NULL AND reporter_contact IS NOT NULL)",
+            name="ck_tickets_reporter",
+        ),
+        CheckConstraint(
             column("priority").in_(TICKET_PRIORITIES),
             name="ck_tickets_priority_allowed",
         ),
@@ -149,6 +154,8 @@ class Ticket(Base):
     )
     priority: Mapped[str] = mapped_column(String(16), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
+    reporter_name: Mapped[str | None] = mapped_column(Text)
+    reporter_contact: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

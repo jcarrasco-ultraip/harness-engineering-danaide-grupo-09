@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 import pytest
-from auth_helpers import session_for, ticket_rows
+from auth_helpers import SYNTHETIC_REPORTER, session_for, ticket_rows
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -55,6 +55,7 @@ def test_r12_r13_ticket_detail_returns_the_complete_created_ticket(detail_contex
 
         assert response.status_code == 200
         assert response.json() == {
+            **SYNTHETIC_REPORTER,
             **expected, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None,
             "first_response_breach_marked": False,
             "resolution_breach_marked": False,
@@ -165,7 +166,7 @@ def test_ticket_detail_documents_the_ticket_and_error_contract() -> None:
     detail_fields = detail_schema["properties"]
     creation_fields = schemas[creation_ref.rsplit("/", 1)[-1]]["properties"]
     assert set(detail_fields) == set(creation_fields) | {
-        "receipt_acknowledgment", "first_response", "closed_at", "sla",
+        "reporter_name", "reporter_contact", "receipt_acknowledgment", "first_response", "closed_at", "sla",
         "first_response_breach_marked", "resolution_breach_marked",
     }
     assert {field: detail_fields[field] for field in creation_fields} == creation_fields

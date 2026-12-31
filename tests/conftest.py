@@ -5,7 +5,12 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
-from auth_helpers import SYNTHETIC_PASSWORDS, session_for, session_headers
+from auth_helpers import (
+    SYNTHETIC_PASSWORDS,
+    SYNTHETIC_REPORTER,
+    session_for,
+    session_headers,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import Table, create_engine, event, inspect, select
 from sqlalchemy.engine import URL, Connection, Engine
@@ -175,6 +180,7 @@ def valid_ticket_payload() -> dict[str, int | str]:
         "category": "Accesos",
         "priority": "Alta",
         "description": "synthetic-request-description",
+        **SYNTHETIC_REPORTER,
     }
 
 

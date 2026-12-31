@@ -16,31 +16,43 @@ con ambas tareas integradas y actualizada con MDA-12 (#70).
 
 ## T01 — Alta y eliminación al cerrar
 
-- [ ] **R1, R7.** Implementar el [esquema](plan.md#datos-por-ticket) y la
+- [x] **R1, R7.** Implementar el [esquema](plan.md#datos-por-ticket) y la
   escritura conjunta de ambos campos. Probar migración, restricciones y
   paridad con modelos. Incluir la eliminación en la transacción de MDA-9.
-- [ ] **R1, R2, R4, R6.** En `tests/mda_3/test_reporter_creation.py`,
+- [x] **R1, R2, R4, R6.** En `tests/mda_3/test_reporter_creation.py`,
   crear por cliente y soporte, verificar valores exactos y ausencia en el
   201. Cubrir contacto libre, omisión de uno o ambos campos, nulos, tipos
   inválidos, vacío, blancos y NUL. Comprobar 422 sin valores privados ni
   filas nuevas. Verificar OpenAPI y los permisos del alta.
-- [ ] **R7, R8.** Cerrar por HTTP y verificar ambos nulos en la base.
+- [x] **R7, R8.** Cerrar por HTTP y verificar ambos nulos en la base.
   Actualizar los datos sintéticos compartidos, expectativas de alta y cierre,
   ejemplos y regresiones afectadas, incluidos los tickets sin responsable
   o sin primera respuesta.
 
+**Evidencia de T01.** El alta de cuatro campos rechazaba los dos nuevos.
+Con MDA-12, pasaron en serie MDA-3, MDA-12 y esquema (32 pruebas y 26
+subpruebas en 5,28 s) y la suite completa con cuatro procesos
+(488 pruebas y 216 subpruebas en 23,99 s).
+[PR #75](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/75).
+
 ## T02 — Detalle y privacidad
 
-- [ ] **R3, R5.** En `tests/mda_3/test_reporter_detail.py`, contrastar
+- [x] **R3, R5.** En `tests/mda_3/test_reporter_detail.py`, contrastar
   el detalle para soporte y titular antes y después de reasignar y escalar.
   Comparar los 404 de ticket ajeno e inexistente. Cubrir 401 y 403.
-- [ ] **R4, R6.** Verificar el contrato del detalle y la ausencia de ambos
+- [x] **R4, R6.** Verificar el contrato del detalle y la ausencia de ambos
   campos en las demás respuestas. Usar valores sintéticos distinguibles
   para inspeccionar errores y registros, incluido un fallo de persistencia,
   como en [las pruebas de confidencialidad](../../tests/test_confidentiality.py).
-- [ ] **R9.** Comprobar que las dos claves del detalle cerrado están presentes
+- [x] **R9.** Comprobar que las dos claves del detalle cerrado están presentes
   con valor `null` para ambos roles antes y después de reiniciar la API
   sobre la misma base. Repetir detalle, listado y reinicio de MDA-1.
+
+**Evidencia de T02.** En T01 faltaban los campos en el detalle y en OpenAPI.
+Con MDA-12, pasaron en serie MDA-3, MDA-12 y esquema (36 pruebas y 26
+subpruebas en 7,90 s) y la suite completa con cuatro procesos
+(492 pruebas y 216 subpruebas en 32,95 s).
+[PR #76](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/76).
 
 ## T03 — Integridad del cierre
 

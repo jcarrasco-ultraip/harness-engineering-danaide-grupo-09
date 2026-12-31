@@ -27,7 +27,7 @@ def test_r10_migration_preserves_unknown_authors(fresh_database_url, monkeypatch
             tickets = text("SELECT * FROM tickets ORDER BY id")
             before = conn.execute(tickets).mappings().all()
 
-        command.upgrade(config, "head")
+        command.upgrade(config, "0007_ticket_responses")
         with engine.begin() as conn:
             assert conn.execute(tickets).mappings().all() == [
                 {**ticket, "first_response_author_id": None} for ticket in before

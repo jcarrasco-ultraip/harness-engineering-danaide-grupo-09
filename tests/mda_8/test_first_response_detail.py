@@ -1,7 +1,12 @@
 from datetime import datetime, timedelta
 
 import pytest
-from auth_helpers import SYNTHETIC_PASSWORDS, session_for, session_headers
+from auth_helpers import (
+    SYNTHETIC_PASSWORDS,
+    SYNTHETIC_REPORTER,
+    session_for,
+    session_headers,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
@@ -36,6 +41,7 @@ def test_r8_r9_r12_authorized_detail_shows_receipt_before_and_after_first_respon
     }
     pending = {
         **created,
+        **SYNTHETIC_REPORTER,
         "receipt_acknowledgment": "Recibimos tu solicitud.",
         "first_response": None,
         "closed_at": None,

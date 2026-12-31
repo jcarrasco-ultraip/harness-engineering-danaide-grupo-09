@@ -69,6 +69,7 @@ def test_r7_r9_close_keeps_the_last_confirmed_assignment(race, agents, support_h
     assert after == {
         **before, "status": "cerrado", "closed_at": datetime.fromisoformat(closed.json()["closed_at"]),
         "assignee_id": initial if close_first else target,
+        "reporter_name": None, "reporter_contact": None,
     }
 
 

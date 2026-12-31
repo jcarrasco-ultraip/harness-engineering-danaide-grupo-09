@@ -73,7 +73,7 @@ def test_r16_ticket_survives_api_restart(
         created = client.post("/tickets", headers=headers, json=valid_ticket_payload)
         assert created.status_code == 201
         expected = created.json()
-        assert set(expected) == set(valid_ticket_payload) | {
+        assert set(expected) == (set(valid_ticket_payload) - {"reporter_name", "reporter_contact"}) | {
             "id", "created_at", "status", "assignee_id", "level"
         }
 
@@ -85,6 +85,7 @@ def test_r16_ticket_survives_api_restart(
     assert detail.status_code == 200, detail.text
     created_at = datetime.fromisoformat(expected["created_at"])
     assert detail.json() == {
+        **valid_ticket_payload,
         **expected, "receipt_acknowledgment": "Recibimos tu solicitud.", "first_response": None, "closed_at": None,
         "first_response_breach_marked": False,
         "resolution_breach_marked": False,

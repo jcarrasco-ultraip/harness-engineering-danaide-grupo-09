@@ -63,6 +63,8 @@ def test_r8_ticket_creation_reports_all_invalid_fields(
         ("body", "category"),
         ("body", "priority"),
         ("body", "description"),
+        ("body", "reporter_name"),
+        ("body", "reporter_contact"),
     }
 
 
@@ -392,7 +394,7 @@ def test_r6_r7_r10_r11_creation_persists_complete_ticket(
         ticket_id = body["id"]
         assert type(ticket_id) is int and ticket_id > 0
         assert body == {
-            **payload,
+            **{k: v for k, v in payload.items() if k not in {"reporter_name", "reporter_contact"}},
             "id": ticket_id,
             "created_at": body["created_at"],
             "status": "abierto",
@@ -476,7 +478,8 @@ def test_failed_insert_rolls_back(
             """
             CREATE FUNCTION reject_test_ticket() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                RAISE EXCEPTION 'Rejected test ticket: %%', NEW.description USING ERRCODE = '23514';
+                RAISE EXCEPTION 'Rejected test ticket: %% / %% / %%',
+                    NEW.description, NEW.reporter_name, NEW.reporter_contact USING ERRCODE = '23514';
             END;
             $$
             """
@@ -493,8 +496,9 @@ def test_failed_insert_rolls_back(
 
         assert response.status_code == 500
         assert response.json() == {"detail": {"code": "ticket_creation_failed"}}
-        assert marker not in response.text
-        assert marker not in caplog.text
+        for value in (marker, payload["reporter_name"], payload["reporter_contact"]):
+            assert value not in response.text
+            assert value not in caplog.text
         assert headers["Authorization"] not in caplog.text
         assert ticket_rows(engine) == before
     finally:
@@ -639,7 +643,9 @@ def test_ticket_creation_documents_required_body_and_validation_errors() -> None
     body = operation["requestBody"]
     assert body["required"] is True
     payload = body["content"]["application/json"]["schema"]
-    assert set(payload["required"]) == {"client_id", "category", "priority", "description"}
+    assert set(payload["required"]) == {
+        "client_id", "category", "priority", "description", "reporter_name", "reporter_contact",
+    }
     fields = payload["properties"]
     assert fields["client_id"]["type"] == "integer"
     assert fields["client_id"]["exclusiveMinimum"] == 0
