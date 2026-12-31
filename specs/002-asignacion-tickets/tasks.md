@@ -3,8 +3,8 @@
 [Spec](spec.md) · [Plan](plan.md) · [PR de fase #66](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/66)
 
 Cada tarea tendrá una rama y un PR hacia `MDA-2-asignacion-tickets`.
-Partir de la rama de fase actualizada con las dependencias integradas.
-T02 y T03 pueden avanzar en paralelo después de T01.
+T02 y T03 parten de T01 ([#67](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/67)) en ramas independientes.
+Integrar primero T01 conservando su commit y luego T02 y T03 en cualquier orden.
 
 | Tarea | Depende de | Entrega y validación | Criterios |
 | --- | --- | --- | --- |
@@ -36,16 +36,22 @@ subpruebas en 26,11 s). [PR de T01](https://github.com/jcarrasco-ultraip/harness
 
 ## T02 — Verificar cambios simultáneos
 
-- [ ] **R8, R9.** En `tests/mda_2/test_assignment_concurrency.py`, hacer competir
+- [x] **R8, R9.** En `tests/mda_2/test_assignment_concurrency.py`, hacer competir
   dos agentes por un ticket libre y una reasignación con una desasignación
   sobre el mismo responsable inicial. Verificar la espera real, un solo éxito,
   el conflicto del segundo y la fila final desde otra conexión.
-- [ ] **R7, R9.** Forzar ambos órdenes entre cierre y cambio de responsable.
+- [x] **R7, R9.** Forzar ambos órdenes entre cierre y cambio de responsable.
   Verificar que se conserve la asignación vigente al cerrar y que se rechace
   el cambio que esperaba el bloqueo si el cierre se confirmó primero.
-- [ ] **R4, R6, R11.** Hacer competir la asignación con el escalamiento manual.
+- [x] **R4, R6, R11.** Hacer competir la asignación con el escalamiento manual.
   Si gana el ascenso, comprobar por separado los niveles del solicitante y
   del destino. Si gana la asignación, verificar que el ascenso la quite.
+
+**Evidencia de T02.** Sin comparar la asignación esperada, las dos carreras
+de R8 devolvieron 200 en la segunda solicitud en lugar de 409.
+En PostgreSQL aislado pasaron 18 pruebas y 20 subpruebas de MDA-2 en serie
+y la suite con cuatro procesos (440 pruebas y 171 subpruebas en 31,52 s).
+[PR de T02](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/68).
 
 ## T03 — Verificar consultas y SLA
 
