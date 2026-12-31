@@ -2,22 +2,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from auth_helpers import insert_tickets, session_for, ticket_rows
-from sqlalchemy import select
 
 from app.main import app
-from app.models import Identity
 
 MAX_ID = 2**63 - 1
-
-
-@pytest.fixture
-def agents(seeded_auth_engine):
-    with seeded_auth_engine.begin() as connection:
-        connection.execute(Identity.__table__.insert(), [
-            {"username": name, "role": "support", "support_level": level, "password_hash": "unused"}
-            for name, level in (("nivel-dos", 2), ("nivel-tres", 3))
-        ])
-        return dict(connection.execute(select(Identity.username, Identity.id)).all())
 
 
 @pytest.fixture
