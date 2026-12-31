@@ -102,14 +102,11 @@ Los acuses manuales y las notas internas quedan como [mejoras propuestas](#mejor
   al responsable actual.
 
 - [ ] **003 — MDA-3: Reglas adicionales de cierre.**
-  [Historia original](../README.md#historias-cargadas-en-jira).
-  Revisar con producto si MDA-9 ya satisface la historia. Acordar si
-  hace falta motivo, respuesta previa, restricciones
-  por responsable o información adicional a la fecha de resolución que
-  el cliente ya puede consultar.
-  Si el cierre básico alcanza, documentar qué cubre MDA-9 y proponer al
-  equipo retirar esta casilla en un PR de backlog. Solo con su acuerdo
-  se retirará la fase, sin marcarla como implementada ni duplicar MDA-9.
+  [Historia original](https://github.com/deployr-ai/harness-engineering-danaide/issues/7) → [spec](003-reglas-cierre/spec.md).
+  Incorporar al alta el nombre y el contacto de quien reporta el problema,
+  pendientes de la [historia de MDA-1](https://github.com/deployr-ai/harness-engineering-danaide/issues/5).
+  Mostrarlos solo en el detalle autorizado del ticket abierto y eliminarlos
+  al cerrar según MDA-9, conservando el resto del ticket.
 
 Al completar el tramo, validar el recorrido desde la creación y asignación
 hasta la primera respuesta, el vencimiento de resolución, el escalamiento
