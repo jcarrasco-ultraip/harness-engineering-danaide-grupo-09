@@ -60,3 +60,8 @@ PostgreSQL aislado. [PR #60](https://github.com/jcarrasco-ultraip/harness-engine
   con `python -m app.sla_worker --once`. Comprobar que el recuento cambie al
   nivel confirmado y que el cierre quite el ticket del recuento. La primera
   respuesta conserva la cantidad.
+
+**Evidencia de T02.** Antes del ajuste, la captura omitía las lecturas con
+un comentario SQL o una unión por coma. Después, R1–R7 y el recorrido con
+el worker aprobaron 11 pruebas y 26 subpruebas en 2,34 s, en un proceso
+con PostgreSQL aislado. [PR #61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61).
