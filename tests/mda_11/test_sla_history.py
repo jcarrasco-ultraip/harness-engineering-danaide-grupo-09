@@ -43,6 +43,7 @@ def test_r5_selects_both_clients_within_the_utc_period(seeded_auth_engine):
     first_day = date(2026, 3, 30)
     start = datetime(2026, 3, 30, tzinfo=UTC)
     tick = timedelta(microseconds=1)
+    last_instant = CUTOFF - tick
     insert_tickets(
         seeded_auth_engine,
         [
@@ -52,7 +53,7 @@ def test_r5_selects_both_clients_within_the_utc_period(seeded_auth_engine):
                 first_response_at=start + timedelta(minutes=5),
                 closed_at=start + timedelta(hours=1),
             ),
-            _ticket(CUTOFF - tick, client_id=10002),
+            _ticket(last_instant, client_id=10002, closed_at=last_instant),
             _ticket(CUTOFF, client_id=10002),
         ],
     )
@@ -61,7 +62,7 @@ def test_r5_selects_both_clients_within_the_utc_period(seeded_auth_engine):
         actual = Counter(evaluations)
     assert actual == {
         SlaEvaluation("cumplido", "cumplido"): 1,
-        SlaEvaluation("pendiente", "pendiente"): 1,
+        SlaEvaluation("incumplido", "cumplido"): 1,
     }
 
 
