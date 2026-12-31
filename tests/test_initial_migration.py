@@ -27,6 +27,7 @@ def test_initial_migration_creates_expected_tables(migrated_engine) -> None:
         "identities",
         "sessions",
         "tickets",
+        "ticket_responses",
     }
 
 
@@ -58,6 +59,14 @@ def test_initial_migration_creates_foreign_keys_and_unique_constraints(
         (('client_id',), "clients"),
         (('category_id',), "categories"),
         (('assignee_id',), "identities"),
+        (('first_response_author_id',), "identities"),
+    }
+    assert {
+        (tuple(key["constrained_columns"]), key["referred_table"])
+        for key in inspector.get_foreign_keys("ticket_responses")
+    } == {
+        (('ticket_id',), "tickets"),
+        (('author_id',), "identities"),
     }
 
     assert {tuple(key["column_names"]) for key in inspector.get_unique_constraints("identities")} == {

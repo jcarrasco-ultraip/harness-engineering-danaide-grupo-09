@@ -30,8 +30,9 @@ con ambas tareas integradas y actualizada con MDA-12 (#70).
   o sin primera respuesta.
 
 **Evidencia de T01.** El alta de cuatro campos rechazaba los dos nuevos.
-En PostgreSQL aislado pasaron 5 pruebas y 14 subpruebas de MDA-3 en serie
-(0,71 s) y la suite completa con cuatro procesos (472 pruebas y 204 subpruebas en 21,31 s).
+Con MDA-12, pasaron en serie MDA-3, MDA-12 y esquema (32 pruebas y 26
+subpruebas en 5,28 s) y la suite completa con cuatro procesos
+(488 pruebas y 216 subpruebas en 23,99 s).
 [PR #75](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/75).
 
 ## T02 — Detalle y privacidad
@@ -47,9 +48,10 @@ En PostgreSQL aislado pasaron 5 pruebas y 14 subpruebas de MDA-3 en serie
   con valor `null` para ambos roles antes y después de reiniciar la API
   sobre la misma base. Repetir detalle, listado y reinicio de MDA-1.
 
-**Evidencia de T02.** En T01 faltaban ambos campos en el detalle y en OpenAPI.
-Pasaron 9 pruebas y 14 subpruebas de MDA-3 en serie (3,26 s) y la suite
-completa con cuatro procesos (476 pruebas y 204 subpruebas en 22,34 s).
+**Evidencia de T02.** En T01 faltaban los campos en el detalle y en OpenAPI.
+Con MDA-12, pasaron en serie MDA-3, MDA-12 y esquema (36 pruebas y 26
+subpruebas en 7,90 s) y la suite completa con cuatro procesos
+(492 pruebas y 216 subpruebas en 32,95 s).
 [PR #76](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/76).
 
 ## T03 — Integridad del cierre

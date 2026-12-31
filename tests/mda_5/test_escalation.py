@@ -259,7 +259,7 @@ def test_r9_escalation_rejects_ticket_closed_while_waiting(escalation_context):
     }
 
 
-def test_r9_escalation_preserves_first_response_registered_while_waiting(escalation_context):
+def test_r9_escalation_preserves_first_response_registered_while_waiting(escalation_context, support_id):
     _, engine, _, _ = escalation_context
     before = ticket_rows(engine)[0]._mapping
 
@@ -273,5 +273,6 @@ def test_r9_escalation_preserves_first_response_registered_while_waiting(escalat
         **before,
         **escalated.json(),
         "first_response_text": _FIRST_RESPONSE_TEXT,
+        "first_response_author_id": support_id,
         "first_response_at": datetime.fromisoformat(reply.json()["registered_at"]),
     }

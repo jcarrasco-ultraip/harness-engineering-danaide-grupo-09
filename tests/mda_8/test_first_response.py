@@ -18,7 +18,7 @@ def response_context(auth_context, support_headers, valid_ticket_payload):
     return client, engine, support_headers, created.json()["id"]
 
 
-def test_r1_r2_records_first_response_with_server_date_and_preserves_ticket(response_context):
+def test_r1_r2_records_first_response_with_server_date_and_preserves_ticket(response_context, support_id):
     client, engine, headers, ticket_id = response_context
     before = dict(ticket_rows(engine)[0]._mapping)
     message = "  Recibimos tu solicitud. Á  "
@@ -35,6 +35,7 @@ def test_r1_r2_records_first_response_with_server_date_and_preserves_ticket(resp
     assert earliest <= registered_at <= latest
     assert dict(ticket_rows(engine)[0]._mapping) == {
         **before, "first_response_text": message, "first_response_at": registered_at,
+        "first_response_author_id": support_id,
     }
 
 
