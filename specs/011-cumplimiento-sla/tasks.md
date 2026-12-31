@@ -15,11 +15,10 @@ reportes de MDA-7 disponible según el [plan](plan.md#base-y-dependencias).
 
 ## T01 — Selección y estado histórico
 
-[PR #63](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/63) en borrador, SHA revisado `71df9fe`.
-La prueba inicial falló al importar el módulo ausente según la evidencia del PR.
-R5–R6 y regresión MDA-4 en PostgreSQL aislado, 32 pruebas y 4 subpruebas en 1,29 s (serie).
-CI aprobada con 418 pruebas y 116 subpruebas en 27,60 s (4 procesos).
-Conviene distinguir los estados de los tickets a ambos lados del corte en la prueba de R5.
+[PR #63](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/63) en borrador, SHA validado `556dac8`.
+La prueba corregida detectó el intercambio de los dos tickets en una variante descartable de la consulta.
+R5–R6 y regresión MDA-4 en PostgreSQL aislado, 32 pruebas y 4 subpruebas en 1,26 s (serie).
+CI aprobada con 418 pruebas y 116 subpruebas en 23,30 s (4 procesos).
 
 - [ ] **R5.** Insertar tickets sintéticos de dos clientes, abiertos y
   cerrados, justo antes del inicio, en el inicio, justo antes del corte
