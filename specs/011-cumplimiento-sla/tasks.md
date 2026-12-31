@@ -2,8 +2,8 @@
 
 [Spec aprobado](spec.md) · [Plan](plan.md) · [PR de fase #62](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/62)
 
-Las tres tareas están pendientes. T01 y T02 parten en paralelo de
-`MDA-11-cumplimiento-sla` y comparten el tipo `SlaEvaluation` de MDA-4.
+T01 y T02 se implementaron en paralelo desde `MDA-11-cumplimiento-sla`
+y siguen pendientes de integración. Comparten el tipo `SlaEvaluation` de MDA-4.
 T03 parte de la rama de fase con ambas tareas integradas y el acceso a
 reportes de MDA-7 disponible según el [plan](plan.md#base-y-dependencias).
 
@@ -14,6 +14,12 @@ reportes de MDA-7 disponible según el [plan](plan.md#base-y-dependencias).
 | T03 — Publicar el reporte de operaciones | T01, T02 y MDA-7 T01 (#60) | Conectar el reporte al router de MDA-7. Verificar permisos, período, respuesta completa, confidencialidad, solo lectura y regresión. | R1, R2, R3, R4, R11, R12 · integración de R5–R10 |
 
 ## T01 — Selección y estado histórico
+
+[PR #63](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/63) en borrador, SHA revisado `71df9fe`.
+La prueba inicial falló al importar el módulo ausente según la evidencia del PR.
+R5–R6 y regresión MDA-4 en PostgreSQL aislado, 32 pruebas y 4 subpruebas en 1,29 s (serie).
+CI aprobada con 418 pruebas y 116 subpruebas en 27,60 s (4 procesos).
+Conviene distinguir los estados de los tickets a ambos lados del corte en la prueba de R5.
 
 - [ ] **R5.** Insertar tickets sintéticos de dos clientes, abiertos y
   cerrados, justo antes del inicio, en el inicio, justo antes del corte
@@ -26,6 +32,11 @@ reportes de MDA-7 disponible según el [plan](plan.md#base-y-dependencias).
   posteriores. Los estados históricos deben coincidir con los originales.
 
 ## T02 — Recuentos y porcentaje
+
+[PR #64](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/64) en borrador, SHA revisado `5ac66da`.
+La prueba inicial falló al importar el módulo ausente según la evidencia del PR.
+R7–R10 y regresión MDA-4 en PostgreSQL aislado, 31 pruebas y 4 subpruebas en 1,21 s (serie).
+CI aprobada con 417 pruebas y 116 subpruebas en 25,20 s (4 procesos).
 
 - [ ] **R7.** Para los cinco tickets del spec, exigir los recuentos
   (cumplidos, incumplidos, pendientes) de (2, 2, 1) y (1, 2, 2).
