@@ -14,20 +14,25 @@ T02 y T03 pueden avanzar en paralelo después de T01.
 
 ## T01 — Cambiar el responsable
 
-- [ ] **R1–R3, R9.** En `tests/mda_2/test_assignment.py`, probar asignación propia
+- [x] **R1–R3, R9.** En `tests/mda_2/test_assignment.py`, probar asignación propia
   y a otro agente, reasignación por un tercero y desasignación. Cubrir niveles
   iguales y superiores. Comparar la respuesta y la fila completa tras cada cambio.
-- [ ] **R4–R7.** Verificar sesión ausente o inválida, roles sin permiso, nivel
+- [x] **R4–R7.** Verificar sesión ausente o inválida, roles sin permiso, nivel
   insuficiente, ticket inexistente y cerrado con o sin responsable. Probar
   destinos inexistentes, de otro rol o de nivel inferior. Comprobar ausencia
   de cambios y de datos sensibles en los errores.
-- [ ] **R8.** Probar una expectativa desactualizada, incluida una repetición
+- [x] **R8.** Probar una expectativa desactualizada, incluida una repetición
   que pide el destino ya confirmado. Distinguirla de una solicitud sin cambios
   que sí coincide con la asignación vigente.
-- [ ] Implementar el [contrato](plan.md#contrato-de-escritura) y su
+- [x] Implementar el [contrato](plan.md#contrato-de-escritura) y su
   transacción. Verificar en OpenAPI los dos campos obligatorios y anulables.
   Probar omisión, tipos inválidos, campos extra y límites de identificadores.
   Repetir las regresiones de las operaciones que comparten el bloqueo.
+
+**Evidencia de T01.** En `77510d1` faltaban la ruta y su contrato OpenAPI.
+En PostgreSQL aislado pasaron 11 pruebas y 20 subpruebas de T01 en serie
+(1,67 s) y la suite completa con cuatro procesos (433 pruebas y 171
+subpruebas en 26,11 s). [PR de T01](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/67).
 
 ## T02 — Verificar cambios simultáneos
 
