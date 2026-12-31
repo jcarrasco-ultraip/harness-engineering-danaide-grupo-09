@@ -12,11 +12,37 @@ from sqlalchemy.engine import Engine
 from app.models import Category, Identity, Ticket
 
 REPORT_PATH = "/reports/open-tickets-by-level"
-_TICKET_READ = re.compile(
-    r'\b(?:from|join)\s+(?:only\s+)?(?:(?:"[^"]+"|[\w$]+)\s*\.\s*)?'
-    r'(?:"tickets"|tickets)(?![\w$".])',
-    re.IGNORECASE,
+_SQL_TOKEN = re.compile(
+    r"""--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|[\w$]+|[^\s]""",
+    re.DOTALL,
 )
+_FROM_END = {
+    "where", "group", "having", "window", "order", "limit", "offset", "fetch", "for",
+    "union", "intersect", "except", "returning",
+}
+
+
+def _reads_tickets(statement):
+    tokens = [token.lower() for token in _SQL_TOKEN.findall(statement) if not token.startswith(("--", "/*"))]
+    # A comma introduces another relation only inside FROM at the same nesting level.
+    from_clause = [False]
+    for index, token in enumerate(tokens):
+        if token == "(":
+            from_clause.append(False)
+        elif token == ")":
+            from_clause.pop()
+        elif token in _FROM_END:
+            from_clause[-1] = False
+        elif token in {"from", "join"} or (token == "," and from_clause[-1]):
+            from_clause[-1] = True
+            relation = index + 1
+            if tokens[relation:relation + 1] == ["only"]:
+                relation += 1
+            if tokens[relation + 1:relation + 2] == ["."]:
+                relation += 2
+            if tokens[relation:relation + 1] in (["tickets"], ['"tickets"']):
+                return True
+    return False
 
 
 @pytest.fixture
@@ -28,7 +54,7 @@ def capture_report_reads(auth_context):
         reads = []
 
         def record(connection, _cursor, statement, *_args):
-            if connection.engine is fixture_engine or not _TICKET_READ.search(statement):
+            if connection.engine is fixture_engine or not _reads_tickets(statement):
                 return
             reads.append(statement)
             if on_read is not None:
@@ -114,6 +140,22 @@ def test_r6_report_reads_one_confirmed_state_during_concurrent_changes(auth_cont
     _assert_counts(client.get(REPORT_PATH, headers=headers), (1, 0, 1))
 
 
+def test_r7_capture_detects_ticket_reads_with_comments_and_comma_joins(
+    auth_context, capture_report_reads, subtests,
+):
+    _, engine = auth_context
+    reader = engine.execution_options()
+    cases = [
+        ("comment", "SELECT 1 FROM /* report */ public.tickets", True),
+        ("comma join", 'SELECT 1 FROM clients AS c, "public"."tickets" AS t', True),
+        ("unrelated table", "SELECT 1 AS id, 2 AS tickets FROM clients", False),
+    ]
+    for case, statement, reads_tickets in cases:
+        with subtests.test(case=case), reader.connect() as connection, capture_report_reads() as reads:
+            connection.exec_driver_sql(statement)
+            assert reads == ([statement] if reads_tickets else [])
+
+
 def test_r7_report_preserves_every_ticket_row_for_success_and_denials(
     auth_context, valid_ticket_payload, capture_report_reads, subtests,
 ):
@@ -160,6 +202,7 @@ def test_r7_report_preserves_every_ticket_row_for_success_and_denials(
             assert ticket_rows(engine) == before, f"HTTP {status} changed persisted ticket rows"
             if status == 200:
                 _assert_counts(response, (1, 0, 0))
+                assert reads, "HTTP 200 did not record a ticket read"
             else:
                 assert not reads, f"HTTP {status} read ticket rows"
 
