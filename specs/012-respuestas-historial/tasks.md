@@ -31,17 +31,22 @@ y la suite completa con cuatro procesos (447 pruebas y 170 subpruebas en 23,38 s
 
 ## T02 — Registrar respuestas posteriores
 
-- [ ] **R1, R7.** En `tests/mda_12/test_post_response.py`, verificar 201,
+- [x] **R1, R7.** En `tests/mda_12/test_post_response.py`, verificar 201,
   persistencia de texto, autor y fecha con zona horaria para niveles iguales
   y superiores, con y sin responsable. Comparar ticket y mensajes previos
   completos antes y después, incluidas las fechas y marcas de SLA.
-- [ ] **R3–R6.** Cubrir los [rechazos](plan.md#escritura-de-respuestas-posteriores),
+- [x] **R3–R6.** Cubrir los [rechazos](plan.md#escritura-de-respuestas-posteriores),
   incluido un ticket con solo acuse. Verificar ausencia de escrituras,
   validación del texto, rechazo de autor o fecha externos y contrato OpenAPI.
-- [ ] **R3, R5, R8.** En `tests/mda_12/test_response_concurrency.py`,
+- [x] **R3, R5, R8.** En `tests/mda_12/test_response_concurrency.py`,
   comprobar dos envíos simultáneos aceptados, incluso con texto idéntico.
   Verificar el resultado al esperar detrás del cierre o de un escalamiento
   que deje al agente sin nivel suficiente. Repetir MDA-5, MDA-8 y MDA-9.
+
+**Evidencia de T02.** En T01 faltaban POST y su contrato OpenAPI.
+Con PostgreSQL aislado pasaron 12 pruebas y 12 subpruebas de MDA-12 en serie
+(1,81 s) y la suite completa con cuatro procesos (457 pruebas y 182 subpruebas en 28,16 s).
+[PR #72](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/72).
 
 ## T03 — Consultar el historial
 
