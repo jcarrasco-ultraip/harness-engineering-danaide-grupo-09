@@ -66,12 +66,16 @@ y la suite completa con cuatro procesos (451 pruebas y 170 subpruebas en 26,11 s
 
 ## Integración y evidencia
 
-- [ ] En cada PR enlazar el spec, documentar dependencias y registrar fallo
+- [x] En cada PR enlazar el spec, documentar dependencias y registrar fallo
   esperado, prueba aprobada y regresión afectada con duración y procesos.
   Usar nombres `test_r<n>_<comportamiento>` y un commit
   `MDA-12 Tnn: <descripción>` por tarea. Al integrarla, marcar sus casillas
   y resumir la evidencia con enlace al PR en un párrafo de hasta cinco líneas.
-- [ ] Tras integrar las tareas y actualizar con MDA-2, verificar el
+- [x] Tras integrar las tareas y actualizar con MDA-2, verificar el
   [flujo conjunto](plan.md#validación-e-integración), R1–R12, suite completa
-  con cuatro procesos, CI y revisión de otro integrante. Adjuntar resultados
+  con cuatro procesos, CI y revisión de otro integrante en cada tarea. Adjuntar resultados
   a #70 y reservar la casilla del backlog para el cierre verificado.
+
+El [PR de fase #70](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/70)
+requiere CI aprobada y revisión de otro integrante sobre el commit final
+antes del merge a `main`.
