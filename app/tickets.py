@@ -22,7 +22,12 @@ from sqlalchemy import Engine, Select, case, func, select
 from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError
 
-from app.auth import ACCESS_ERROR_RESPONSES, FORBIDDEN_CODE, ActiveIdentity, AuthenticatedIdentity
+from app.auth import (
+    ACCESS_ERROR_RESPONSES,
+    FORBIDDEN_CODE,
+    ActiveIdentity,
+    AuthenticatedIdentity,
+)
 from app.catalogs import CATEGORY_NAMES, TICKET_PRIORITIES
 from app.http import INTERNAL_ERROR_CODE
 from app.http import coded_error_content as _coded_error_content
