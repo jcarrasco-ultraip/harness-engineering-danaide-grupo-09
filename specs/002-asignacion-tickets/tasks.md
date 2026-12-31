@@ -74,11 +74,11 @@ y la suite con cuatro procesos (437 pruebas y 171 subpruebas en 31,97 s).
 
 ## Integración y evidencia
 
-- [ ] En cada PR, enlazar el spec y registrar el fallo inicial, las pruebas
+- [x] En cada PR, enlazar el spec y registrar el fallo inicial, las pruebas
   aprobadas y la regresión afectada. Si el comportamiento ya existe, verificar
   la sensibilidad del caso en una copia descartable. Usar nombres
   `test_r<n>_<comportamiento>` y un commit `MDA-2 Tnn: <descripción>` por tarea.
-- [ ] Con las tres tareas integradas, verificar R1–R12, ejecutar la regresión
+- [x] Con las tres tareas integradas, verificar R1–R12, ejecutar la regresión
   completa del [plan](plan.md#estrategia-de-validación) y adjuntar la evidencia
   al #66. Completar el cierre en el orden del [backlog](../backlog.md).
 
