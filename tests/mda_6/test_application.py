@@ -386,7 +386,7 @@ def test_r8_authorized_agent_cannot_escalate_to_level_already_reached(support_ra
     }
 
 
-def test_r8_verifier_preserves_late_response_registered_first(support_race):
+def test_r8_verifier_preserves_late_response_registered_first(support_race, support_id):
     engine, before, run = support_race
     applied, response = run("first-response")
 
@@ -397,10 +397,11 @@ def test_r8_verifier_preserves_late_response_registered_first(support_race):
     assert _only_ticket(engine) == {
         **before, FIRST_MARK: True, RESOLUTION_MARK: True, "level": 2, "assignee_id": None,
         "first_response_text": ANSWER, "first_response_at": registered_at,
+        "first_response_author_id": support_id,
     }
 
 
-def test_r8_verifier_discards_candidate_after_timely_response(support_race, monkeypatch):
+def test_r8_verifier_discards_candidate_after_timely_response(support_race, monkeypatch, support_id):
     engine, before, run = support_race
     due_at = before["first_response_due_at"]
     cutoff = due_at + timedelta(seconds=1)
@@ -411,7 +412,10 @@ def test_r8_verifier_discards_candidate_after_timely_response(support_race, monk
     assert applied is False
     assert response.status_code == 201
     assert datetime.fromisoformat(response.json()["registered_at"]) == due_at
-    assert _only_ticket(engine) == {**before, "first_response_text": ANSWER, "first_response_at": due_at}
+    assert _only_ticket(engine) == {
+        **before, "first_response_text": ANSWER, "first_response_at": due_at,
+        "first_response_author_id": support_id,
+    }
 
 
 def test_r8_verifier_marks_without_escalating_after_close(support_race):

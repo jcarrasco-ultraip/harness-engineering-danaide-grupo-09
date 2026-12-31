@@ -14,15 +14,20 @@ y avanzar en paralelo. Integrar primero T01 y luego T02 y T03 en cualquier orden
 
 ## T01 — Persistencia y autor de primera respuesta
 
-- [ ] **R2, R10.** En `tests/mda_12/test_migration.py`, migrar desde
+- [x] **R2, R10.** En `tests/mda_12/test_migration.py`, migrar desde
   `0006_ticket_sla_breaches` tickets con y sin primera respuesta. Verificar
   datos intactos, autor histórico nulo incluso con asignación y tabla nueva
   vacía. Actualizar las expectativas de tablas y claves de
   `tests/test_initial_migration.py` y comprobar la paridad de modelos.
-- [ ] **R2.** En `tests/mda_12/test_first_response_author.py`, registrar
+- [x] **R2.** En `tests/mda_12/test_first_response_author.py`, registrar
   por HTTP con un agente distinto del responsable. Comprobar que texto,
   fecha y autor pertenecen al envío aceptado aun con dos intentos simultáneos.
   Repetir las regresiones de MDA-8, detalle y SLA.
+
+**Evidencia de T01.** En la base faltaba el campo de autor en ambas pruebas.
+Con la migración y el registro atómico pasaron 2 pruebas en serie (0,51 s)
+y la suite completa con cuatro procesos (447 pruebas y 170 subpruebas en 23,38 s).
+[PR #71](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/71).
 
 ## T02 — Registrar respuestas posteriores
 
