@@ -55,16 +55,22 @@ y la suite con cuatro procesos (440 pruebas y 171 subpruebas en 31,52 s).
 
 ## T03 — Verificar consultas y SLA
 
-- [ ] **R9, R10.** En `tests/mda_2/test_assignment_flow.py`, consultar detalle
+- [x] **R9, R10.** En `tests/mda_2/test_assignment_flow.py`, consultar detalle
   y listado tras asignar, reasignar y desasignar. Contrastar el identificador
   o `null` con la base para soporte y el titular. Verificar 404 para el cliente
   ajeno, su exclusión de filas y totales y el rechazo a operaciones.
-- [ ] **R11.** Asignar por HTTP a un agente compatible con el nivel siguiente.
+- [x] **R11.** Asignar por HTTP a un agente compatible con el nivel siguiente.
   Procesar la resolución vencida y comprobar marca, ascenso y desasignación
   en la base y ambas consultas. Repetir el procesamiento y verificar que
   una nueva asignación sobreviva al reintento.
-- [ ] **R12.** Verificar que se registre la marca sin cambiar el responsable
+- [x] **R12.** Verificar que se registre la marca sin cambiar el responsable
   ante primera respuesta vencida sola y ante resolución vencida en nivel 3.
+
+**Evidencia de T03.** Al ocultar el responsable falló R10. Al conservarlo
+tras el ascenso automático falló R11.
+En PostgreSQL aislado pasaron 15 pruebas y 20 subpruebas de MDA-2 en serie
+y la suite con cuatro procesos (437 pruebas y 171 subpruebas en 31,97 s).
+[PR de T03](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/69).
 
 ## Integración y evidencia
 
