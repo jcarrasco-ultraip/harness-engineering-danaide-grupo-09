@@ -61,6 +61,11 @@ en 1,96 s, con R1–R5 y regresión de permisos de tickets en el
   nivel confirmado y que el cierre quite el ticket del recuento. La primera
   respuesta conserva la cantidad.
 
+**Evidencia de T02.** Una lectura descartable de `public.tickets` hizo
+fallar R7 con HTTP 401. Sin la variante, PostgreSQL aislado en un proceso
+aprobó 63 pruebas y 23 subpruebas en 14,85 s, incluido el worker real y la
+regresión de autenticación y confidencialidad del [PR #61](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/61).
+
 ## Evidencia e integración
 
 Escribir primero las pruebas en `tests/mda_7/` con nombres

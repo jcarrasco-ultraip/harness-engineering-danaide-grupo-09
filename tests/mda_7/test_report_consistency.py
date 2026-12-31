@@ -1,18 +1,46 @@
+import re
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
-from auth_helpers import login_as, ticket_rows
+import pytest
+from auth_helpers import session_for, session_headers, ticket_rows
 from sqlalchemy import event, select, update
 from sqlalchemy.engine import Engine
 
 from app.models import Category, Identity, Ticket
 
 REPORT_PATH = "/reports/open-tickets-by-level"
+_TICKET_READ = re.compile(
+    r'\b(?:from|join)\s+(?:only\s+)?(?:(?:"[^"]+"|[\w$]+)\s*\.\s*)?'
+    r'(?:"tickets"|tickets)(?![\w$".])',
+    re.IGNORECASE,
+)
 
 
-def _session_headers(client, username, password_name):
-    return {"Authorization": f"Bearer {login_as(client, username, password_name)}"}
+@pytest.fixture
+def capture_report_reads(auth_context):
+    _, fixture_engine = auth_context
+
+    @contextmanager
+    def capture(on_read=None):
+        reads = []
+
+        def record(connection, _cursor, statement, *_args):
+            if connection.engine is fixture_engine or not _TICKET_READ.search(statement):
+                return
+            reads.append(statement)
+            if on_read is not None:
+                on_read(connection, len(reads))
+
+        event.listen(Engine, "after_cursor_execute", record)
+        try:
+            yield reads
+        finally:
+            event.remove(Engine, "after_cursor_execute", record)
+
+    return capture
 
 
 def _assert_counts(response, counts):
@@ -33,14 +61,9 @@ def _backdate_ticket(connection, ticket_id, now):
     )
 
 
-def _reads_tickets(connection, engine, statement):
-    sql = " ".join(statement.lower().split())
-    return connection.engine is not engine and sql.startswith("select ") and " from tickets " in f" {sql} "
-
-
-def test_r6_report_reads_one_confirmed_state_during_concurrent_changes(auth_context):
+def test_r6_report_reads_one_confirmed_state_during_concurrent_changes(auth_context, capture_report_reads):
     client, engine = auth_context
-    headers = _session_headers(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
+    headers = session_for(engine, "operaciones-demo")
     tickets = Ticket.__table__
     with engine.begin() as connection:
         category_id = connection.scalar(select(Category.id).where(Category.name == "Accesos"))
@@ -55,53 +78,49 @@ def test_r6_report_reads_one_confirmed_state_during_concurrent_changes(auth_cont
             [{**synthetic_ticket, "level": 2}, {**synthetic_ticket, "level": 2}],
         ).scalars().all()
 
-    reads = []
+    transaction_modes = []
     committed_backend_pids = []
 
-    def commit_after_first_read(connection, cursor, statement, parameters, context, executemany):
-        if not _reads_tickets(connection, engine, statement):
+    def commit_after_first_read(connection, read_count):
+        if read_count != 1:
             return
         with connection.connection.driver_connection.cursor() as observer:
             observer.execute("SHOW transaction_isolation")
             isolation, = observer.fetchone()
             observer.execute("SHOW transaction_read_only")
             read_only, = observer.fetchone()
-        reads.append((statement, isolation, read_only))
-        if len(reads) == 1:
-            with engine.begin() as writer:
-                writer.exec_driver_sql("SET LOCAL statement_timeout = '5s'")
-                writer_pid = writer.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
-                assert writer_pid != connection.connection.driver_connection.info.backend_pid
-                writer.execute(tickets.insert().values(**synthetic_ticket, level=1))
-                writer.execute(update(Ticket).where(Ticket.id == escalated_id).values(level=3))
-                writer.execute(
-                    update(Ticket).where(Ticket.id == closed_id).values(
-                        status="cerrado", closed_at=datetime.now(UTC),
-                    )
+        transaction_modes.append((isolation, read_only))
+        with engine.begin() as writer:
+            writer.exec_driver_sql("SET LOCAL statement_timeout = '5s'")
+            writer_pid = writer.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
+            assert writer_pid != connection.connection.driver_connection.info.backend_pid
+            writer.execute(tickets.insert().values(**synthetic_ticket, level=1))
+            writer.execute(update(Ticket).where(Ticket.id == escalated_id).values(level=3))
+            writer.execute(
+                update(Ticket).where(Ticket.id == closed_id).values(
+                    status="cerrado", closed_at=datetime.now(UTC),
                 )
-            committed_backend_pids.append(writer_pid)
+            )
+        committed_backend_pids.append(writer_pid)
 
-    event.listen(Engine, "after_cursor_execute", commit_after_first_read)
-    try:
+    with capture_report_reads(commit_after_first_read) as reads:
         response = client.get(REPORT_PATH, headers=headers)
-    finally:
-        event.remove(Engine, "after_cursor_execute", commit_after_first_read)
 
     assert len(committed_backend_pids) == 1
     _assert_counts(response, (0, 2, 0))
-    read, = reads
-    statement, isolation, read_only = read
+    statement, = reads
     assert "GROUP BY" in statement.upper()
-    assert (isolation, read_only) == ("read committed", "on")
+    assert transaction_modes == [("read committed", "on")]
     _assert_counts(client.get(REPORT_PATH, headers=headers), (1, 0, 1))
 
 
 def test_r7_report_preserves_every_ticket_row_for_success_and_denials(
-    auth_context, valid_ticket_payload,
+    auth_context, valid_ticket_payload, capture_report_reads, subtests,
 ):
     client, engine = auth_context
-    operations = _session_headers(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
-    support = _session_headers(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
+    sessions = session_headers(engine, ("operaciones-demo", "soporte-demo"))
+    operations = sessions["operaciones-demo"]
+    support = sessions["soporte-demo"]
     created = client.post("/tickets", headers=support, json=valid_ticket_payload)
     assert created.status_code == 201
     ticket_id = created.json()["id"]
@@ -126,42 +145,34 @@ def test_r7_report_preserves_every_ticket_row_for_success_and_denials(
     assert pending.first_response_breach_marked is False
     assert pending.resolution_breach_marked is False
 
-    reads = []
-
-    def record_ticket_reads(connection, cursor, statement, parameters, context, executemany):
-        if _reads_tickets(connection, engine, statement):
-            reads.append(statement)
-
     for status, headers, params in (
         (200, operations, {}),
         (401, {}, {"client_id": "10001"}),
         (403, support, {"client_id": "10001"}),
         (422, operations, {"client_id": "10001"}),
     ):
-        before = ticket_rows(engine)
-        reads.clear()
-        event.listen(Engine, "after_cursor_execute", record_ticket_reads)
-        try:
-            response = client.get(REPORT_PATH, headers=headers, params=params)
-        finally:
-            event.remove(Engine, "after_cursor_execute", record_ticket_reads)
+        with subtests.test(http_status=status):
+            before = ticket_rows(engine)
+            with capture_report_reads() as reads:
+                response = client.get(REPORT_PATH, headers=headers, params=params)
 
-        assert response.status_code == status
-        assert ticket_rows(engine) == before, f"HTTP {status} changed persisted ticket rows"
-        if status == 200:
-            _assert_counts(response, (1, 0, 0))
-        else:
-            assert not reads, f"HTTP {status} read ticket rows"
+            assert response.status_code == status
+            assert ticket_rows(engine) == before, f"HTTP {status} changed persisted ticket rows"
+            if status == 200:
+                _assert_counts(response, (1, 0, 0))
+            else:
+                assert not reads, f"HTTP {status} read ticket rows"
 
 
 def test_r4_report_tracks_confirmed_ticket_lifecycle(auth_context, valid_ticket_payload):
     client, engine = auth_context
-    operations = _session_headers(client, "operaciones-demo", "MDA_SEED_PASSWORD_OPERATIONS")
     with engine.begin() as connection:
         connection.execute(
             update(Identity).where(Identity.username == "soporte-demo").values(support_level=2)
         )
-    support = _session_headers(client, "soporte-demo", "MDA_SEED_PASSWORD_SUPPORT")
+    sessions = session_headers(engine, ("operaciones-demo", "soporte-demo"))
+    operations = sessions["operaciones-demo"]
+    support = sessions["soporte-demo"]
 
     _assert_counts(client.get(REPORT_PATH, headers=operations), (0, 0, 0))
     created = client.post("/tickets", headers=support, json=valid_ticket_payload)
