@@ -36,16 +36,21 @@ En PostgreSQL aislado pasaron 5 pruebas y 14 subpruebas de MDA-3 en serie
 
 ## T02 — Detalle y privacidad
 
-- [ ] **R3, R5.** En `tests/mda_3/test_reporter_detail.py`, contrastar
+- [x] **R3, R5.** En `tests/mda_3/test_reporter_detail.py`, contrastar
   el detalle para soporte y titular antes y después de reasignar y escalar.
   Comparar los 404 de ticket ajeno e inexistente. Cubrir 401 y 403.
-- [ ] **R4, R6.** Verificar el contrato del detalle y la ausencia de ambos
+- [x] **R4, R6.** Verificar el contrato del detalle y la ausencia de ambos
   campos en las demás respuestas. Usar valores sintéticos distinguibles
   para inspeccionar errores y registros, incluido un fallo de persistencia,
   como en [las pruebas de confidencialidad](../../tests/test_confidentiality.py).
-- [ ] **R9.** Comprobar que las dos claves del detalle cerrado están presentes
+- [x] **R9.** Comprobar que las dos claves del detalle cerrado están presentes
   con valor `null` para ambos roles antes y después de reiniciar la API
   sobre la misma base. Repetir detalle, listado y reinicio de MDA-1.
+
+**Evidencia de T02.** En T01 faltaban ambos campos en el detalle y en OpenAPI.
+Pasaron 9 pruebas y 14 subpruebas de MDA-3 en serie (3,26 s) y la suite
+completa con cuatro procesos (476 pruebas y 204 subpruebas en 22,34 s).
+[PR #76](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/76).
 
 ## T03 — Integridad del cierre
 

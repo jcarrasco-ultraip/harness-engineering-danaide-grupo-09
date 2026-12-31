@@ -170,6 +170,11 @@ para el cliente y un ticket inexistente devuelven el mismo cuerpo HTTP 404,
 que no sea un entero decimal positivo entre 1 y 9223372036854775807 devuelve
 HTTP 422 e identifica el parámetro de ruta `id`.
 
+Solo el detalle autorizado muestra `reporter_name` y `reporter_contact`.
+Un ticket abierto muestra los valores registrados. Después del cierre las dos
+claves siguen presentes con valor `null`. La descripción y las respuestas se
+conservan, por lo que conviene usar los campos específicos para el contacto.
+
 El detalle incluye los vencimientos originales en UTC y el estado de cada
 SLA al consultar el ticket (`pendiente`, `cumplido` o `incumplido`).
 El siguiente fragmento corresponde a un ticket de prioridad Alta creado

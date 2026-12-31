@@ -478,7 +478,8 @@ def test_failed_insert_rolls_back(
             """
             CREATE FUNCTION reject_test_ticket() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                RAISE EXCEPTION 'Rejected test ticket: %%', NEW.description USING ERRCODE = '23514';
+                RAISE EXCEPTION 'Rejected test ticket: %% / %% / %%',
+                    NEW.description, NEW.reporter_name, NEW.reporter_contact USING ERRCODE = '23514';
             END;
             $$
             """
@@ -495,8 +496,9 @@ def test_failed_insert_rolls_back(
 
         assert response.status_code == 500
         assert response.json() == {"detail": {"code": "ticket_creation_failed"}}
-        assert marker not in response.text
-        assert marker not in caplog.text
+        for value in (marker, payload["reporter_name"], payload["reporter_contact"]):
+            assert value not in response.text
+            assert value not in caplog.text
         assert headers["Authorization"] not in caplog.text
         assert ticket_rows(engine) == before
     finally:

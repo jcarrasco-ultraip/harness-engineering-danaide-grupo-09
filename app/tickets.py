@@ -225,6 +225,8 @@ class TicketSlaResponse(BaseModel):
 
 
 class TicketDetailResponse(TicketReadResponse):
+    reporter_name: str | None
+    reporter_contact: str | None
     receipt_acknowledgment: str | None
     first_response: FirstResponse | None
     closed_at: datetime | None
@@ -932,6 +934,8 @@ def get_ticket(
     id: TicketId,
 ) -> TicketDetailResponse:
     statement = _TICKET_WITH_CATEGORY.add_columns(
+        Ticket.reporter_name,
+        Ticket.reporter_contact,
         Ticket.receipt_acknowledged,
         Ticket.first_response_text,
         Ticket.first_response_at,
@@ -961,6 +965,8 @@ def get_ticket(
     )
     return TicketDetailResponse(
         **ticket.model_dump(),
+        reporter_name=row.reporter_name,
+        reporter_contact=row.reporter_contact,
         receipt_acknowledgment=_RECEIPT_MESSAGE if row.receipt_acknowledged else None,
         first_response=first_response,
         closed_at=row.closed_at.astimezone(UTC) if row.closed_at is not None else None,
