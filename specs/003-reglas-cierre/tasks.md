@@ -49,17 +49,23 @@ En PostgreSQL aislado pasaron 5 pruebas y 14 subpruebas de MDA-3 en serie
 
 ## T03 — Integridad del cierre
 
-- [ ] **R7, R8, R12.** En `tests/mda_3/test_reporter_closure.py`, comparar
+- [x] **R7, R8, R12.** En `tests/mda_3/test_reporter_closure.py`, comparar
   las filas completas desde otra conexión. Solo cambian estado, fecha de
   cierre y los dos campos eliminados. Usar dos tickets del mismo cliente con
   el mismo contacto y comprobar que el otro permanece intacto.
-- [ ] **R10.** Verificar que un cierre denegado por nivel, un reintento
+- [x] **R10.** Verificar que un cierre denegado por nivel, un reintento
   tras cerrar y un fallo antes del commit conservan el estado previo y
   los datos correspondientes. Repetir la regresión de MDA-9.
-- [ ] **R11.** Hacer competir dos cierres válidos sobre un mismo ticket.
+- [x] **R11.** Hacer competir dos cierres válidos sobre un mismo ticket.
   Observar el bloqueo real y comprobar un 200, un 409, una sola fecha
   persistida y ambos valores nulos. La tarea usa HTTP y la base de T01,
   sin depender del detalle de T02.
+
+**Evidencia de T03.** En copias descartables se detectaron cierres sin
+anonimizar y cambios en otro ticket del mismo cliente. Pasaron 9 pruebas
+y 14 subpruebas de MDA-3 en serie (1,08 s) y la suite con cuatro procesos
+(476 pruebas y 204 subpruebas en 22,15 s).
+[PR #77](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/77).
 
 ## T04 — Recorrido completo de atención
 
