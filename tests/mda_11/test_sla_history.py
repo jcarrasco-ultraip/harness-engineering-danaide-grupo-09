@@ -121,12 +121,14 @@ def test_r6_events_at_or_after_cutoff_preserve_historical_results(seeded_auth_en
                     first_response_text="Respuesta sintética posterior",
                     closed_at=answered_at,
                     status="cerrado",
+                    reporter_name=None, reporter_contact=None,
                 ),
             )
         connection.execute(
             update(Ticket).where(Ticket.id == late_close["id"]).values(
                 closed_at=CUTOFF + timedelta(hours=5),
                 status="cerrado",
+                reporter_name=None, reporter_contact=None,
                 first_response_breach_marked=True,
                 resolution_breach_marked=True,
             ),

@@ -142,8 +142,27 @@ positivo en segundos y que permita calcular una fecha de vencimiento. Las
 credenciales inválidas responden con HTTP 401 y el mismo error genérico para un
 username inexistente o un password incorrecto.
 
+`POST /tickets` requiere seis campos. Por ejemplo, para crear un ticket
+con una sesión autorizada, enviá este cuerpo con datos sintéticos.
+
+```json
+{
+  "client_id": 10001,
+  "category": "Accesos",
+  "priority": "Alta",
+  "description": "Solicitud sintética de acceso",
+  "reporter_name": "Persona sintética",
+  "reporter_contact": "Interno 101"
+}
+```
+
+El nombre y el contacto son textos obligatorios que deben contener al menos
+un carácter distinto de espacio en blanco. El contacto admite texto libre.
+El alta y el listado omiten ambos campos. El cierre los elimina del ticket
+sin cambiar el identificador del cliente ni el contenido de los mensajes.
+
 `GET /tickets/{id}` requiere `Authorization: Bearer <access_token>`. Devuelve
-HTTP 200 con los campos de `POST /tickets`, el acuse, la primera respuesta,
+HTTP 200 con los campos de la respuesta de alta, el acuse, la primera respuesta,
 la fecha de cierre y el objeto `sla`. Cada cliente puede consultar sus
 tickets y soporte puede consultar los de cualquier cliente. Un ticket ajeno
 para el cliente y un ticket inexistente devuelven el mismo cuerpo HTTP 404,

@@ -16,18 +16,23 @@ con ambas tareas integradas y actualizada con MDA-12 (#70).
 
 ## T01 — Alta y eliminación al cerrar
 
-- [ ] **R1, R7.** Implementar el [esquema](plan.md#datos-por-ticket) y la
+- [x] **R1, R7.** Implementar el [esquema](plan.md#datos-por-ticket) y la
   escritura conjunta de ambos campos. Probar migración, restricciones y
   paridad con modelos. Incluir la eliminación en la transacción de MDA-9.
-- [ ] **R1, R2, R4, R6.** En `tests/mda_3/test_reporter_creation.py`,
+- [x] **R1, R2, R4, R6.** En `tests/mda_3/test_reporter_creation.py`,
   crear por cliente y soporte, verificar valores exactos y ausencia en el
   201. Cubrir contacto libre, omisión de uno o ambos campos, nulos, tipos
   inválidos, vacío, blancos y NUL. Comprobar 422 sin valores privados ni
   filas nuevas. Verificar OpenAPI y los permisos del alta.
-- [ ] **R7, R8.** Cerrar por HTTP y verificar ambos nulos en la base.
+- [x] **R7, R8.** Cerrar por HTTP y verificar ambos nulos en la base.
   Actualizar los datos sintéticos compartidos, expectativas de alta y cierre,
   ejemplos y regresiones afectadas, incluidos los tickets sin responsable
   o sin primera respuesta.
+
+**Evidencia de T01.** El alta de cuatro campos rechazaba los dos nuevos.
+En PostgreSQL aislado pasaron 5 pruebas y 14 subpruebas de MDA-3 en serie
+(0,71 s) y la suite completa con cuatro procesos (472 pruebas y 204 subpruebas en 21,31 s).
+[PR #75](https://github.com/jcarrasco-ultraip/harness-engineering-danaide-grupo-09/pull/75).
 
 ## T02 — Detalle y privacidad
 

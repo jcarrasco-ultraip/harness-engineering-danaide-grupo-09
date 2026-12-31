@@ -97,19 +97,21 @@ class TicketCreationRequest(BaseModel):
     category: str = Field(min_length=1, json_schema_extra={"enum": list(CATEGORY_NAMES)})
     priority: str = Field(min_length=1, json_schema_extra={"enum": list(TICKET_PRIORITIES)})
     description: str = Field(min_length=1, max_length=5000, description="UTF-8 text without NUL characters.")
+    reporter_name: str = Field(min_length=1, description="Name of the person reporting this ticket.")
+    reporter_contact: str = Field(min_length=1, description="Free-form contact information for this ticket.")
 
-    @field_validator("category", "priority", "description")
+    @field_validator("category", "priority", "description", "reporter_name", "reporter_contact")
     @classmethod
     def require_nonblank_text(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("Field must not be blank")
         return value
 
-    @field_validator("description")
+    @field_validator("description", "reporter_name", "reporter_contact")
     @classmethod
     def reject_nul_character(cls, value: str) -> str:
         if "\x00" in value:
-            raise ValueError("Description must not contain NUL characters")
+            raise ValueError("Text must not contain NUL characters")
         return value
 
 
@@ -402,6 +404,8 @@ def create_ticket(
                     category_id=category_id,
                     priority=payload.priority,
                     description=payload.description,
+                    reporter_name=payload.reporter_name,
+                    reporter_contact=payload.reporter_contact,
                     receipt_acknowledged=True,
                 )
                 .returning(Ticket.__table__)
@@ -552,7 +556,10 @@ def close_ticket(engine: RequestEngine, support_level: SupportLevel, id: TicketI
         closed = connection.execute(
             Ticket.__table__.update()
             .where(Ticket.id == id)
-            .values(status="cerrado", closed_at=func.clock_timestamp())
+            .values(
+                status="cerrado", closed_at=func.clock_timestamp(),
+                reporter_name=None, reporter_contact=None,
+            )
             .returning(Ticket.status, Ticket.closed_at)
         ).one()
 

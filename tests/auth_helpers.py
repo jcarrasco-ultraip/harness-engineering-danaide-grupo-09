@@ -50,6 +50,9 @@ def session_for(engine: Engine, username: str) -> dict[str, str]:
     return session_headers(engine, (username,))[username]
 
 
+SYNTHETIC_REPORTER = {"reporter_name": "Persona sintética", "reporter_contact": "interno 101"}
+
+
 def insert_tickets(engine: Engine, tickets: list[dict]) -> list[dict]:
     """Insert a batch and return the expected list items in input order."""
     # Core takes the INSERT columns from the first row of a batch.
@@ -67,7 +70,9 @@ def insert_tickets(engine: Engine, tickets: list[dict]) -> list[dict]:
         categories = dict(connection.execute(select(Category.name, Category.id)).all())
         rows = []
         for ticket in tickets:
-            row = {**defaults, **ticket, "receipt_acknowledged": True}
+            row = {**defaults, **SYNTHETIC_REPORTER, **ticket, "receipt_acknowledged": True}
+            if row["status"] == "cerrado":
+                row.update(reporter_name=None, reporter_contact=None)
             row["category_id"] = categories[row.pop("category")]
             rows.append(row)
         statement = Ticket.__table__.insert().returning(Ticket.id, sort_by_parameter_order=True)
